@@ -125,7 +125,7 @@ const answer = 42;
 
   it('removes stored-XSS vectors from raw HTML and links', () => {
     const html = renderMarkdown(`<script>alert(1)</script>
-<img src=x onerror="alert(2)">
+<img src="javascript:alert(2)" onerror="alert(2)">
 <svg onload="alert(3)"></svg>
 <button autofocus>Fake action</button>
 [unsafe](javascript:alert)`);
@@ -135,6 +135,29 @@ const answer = 42;
 
     expect(html).not.toMatch(/<script|<img|<svg|<button|autofocus|onerror|onload/i);
     expect(template.content.querySelector('a[href^="javascript:"]')).toBeNull();
+  });
+
+  it('only loads web image sources and strips user-supplied image behavior', () => {
+    const template = document.createElement('template');
+    template.innerHTML = renderMarkdown(`![Diagram](/images/diagram.png "Overview")
+![Embedded image](data:image/png;base64,AAAA)
+![Temporary image](blob:https://example.com/image)
+![Empty image]()
+
+<img src="https://example.com/photo.png" alt="Photo" onerror="alert(1)" srcset="/other.png" loading="eager" referrerpolicy="unsafe-url">`);
+
+    const images = [...template.content.querySelectorAll('img')];
+    expect(images.map((image) => image.getAttribute('src'))).toEqual([
+      '/images/diagram.png',
+      'https://example.com/photo.png',
+    ]);
+    expect(images[0]?.alt).toBe('Diagram');
+    expect(images[0]?.title).toBe('Overview');
+    expect(images[1]?.alt).toBe('Photo');
+    expect(images[1]?.getAttribute('loading')).toBe('lazy');
+    expect(images[1]?.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(template.content.querySelector('[onerror], [srcset]')).toBeNull();
+    expect(template.content.textContent).toContain('Embedded image');
   });
 
   it('removes application classes that could cover the workspace', () => {

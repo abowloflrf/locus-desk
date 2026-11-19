@@ -239,7 +239,7 @@ describe('AppShell modal boundaries', () => {
     }
   });
 
-  it('hides the mobile top bar on downward scroll and restores it on upward scroll', async () => {
+  it('adds the mobile top bar divider while scrolled and retains scroll direction behavior', async () => {
     const target = document.createElement('div');
     document.body.append(target);
     const children = createRawSnippet(() => ({ render: () => '<h1>Memos</h1>' }));
@@ -259,6 +259,7 @@ describe('AppShell modal boundaries', () => {
       await tick();
       const scroller = target.querySelector<HTMLElement>('.workspace-column')!;
       const topbar = target.querySelector('.compact-topbar')!;
+      expect(topbar.classList).not.toContain('topbar-scrolled');
 
       scroller.scrollTop = 80;
       scroller.dispatchEvent(new Event('scroll'));
@@ -269,6 +270,12 @@ describe('AppShell modal boundaries', () => {
       scroller.dispatchEvent(new Event('scroll'));
       await tick();
       expect(topbar.classList).not.toContain('topbar-hidden');
+      expect(topbar.classList).toContain('topbar-scrolled');
+
+      scroller.scrollTop = 0;
+      scroller.dispatchEvent(new Event('scroll'));
+      await tick();
+      expect(topbar.classList).not.toContain('topbar-scrolled');
     } finally {
       await unmount(component);
     }
@@ -350,6 +357,11 @@ describe('AppShell modal boundaries', () => {
       expect(inertState(notes)).toBe(true);
       expect(inertState(todo)).toBe(false);
       expect(target.querySelector('.skip-link')?.getAttribute('href')).toBe('#todo-panel');
+
+      todoOnly.click();
+      await tick();
+      expect(todoOnly.getAttribute('data-state')).toBe('on');
+      expect(inertState(notes)).toBe(true);
 
       split.click();
       await tick();

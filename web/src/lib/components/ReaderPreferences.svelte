@@ -129,17 +129,17 @@
         <Field.Title id="reader-size-label">Size</Field.Title>
         <ToggleGroup.Root
           aria-labelledby="reader-size-label"
+          bind:value={() => preferences.fontSize, setFontSize}
           class="w-full"
-          onValueChange={setFontSize}
           size="sm"
+          spacing={1}
           type="single"
-          value={preferences.fontSize}
-          variant="outline"
+          variant="segmented"
         >
           {#each READER_FONT_SIZES as option}
             <ToggleGroup.Item
               aria-label={`${option.label} pixel text`}
-              class="min-w-0 flex-1 max-md:min-h-11 pointer-coarse:min-h-11"
+              class="flex-auto px-1 max-md:min-h-11"
               value={option.value}
             >
               {option.label}
@@ -152,18 +152,15 @@
         <Field.Title id="reader-spacing-label">Spacing</Field.Title>
         <ToggleGroup.Root
           aria-labelledby="reader-spacing-label"
+          bind:value={() => preferences.lineHeight, setLineHeight}
           class="w-full"
-          onValueChange={setLineHeight}
           size="sm"
+          spacing={1}
           type="single"
-          value={preferences.lineHeight}
-          variant="outline"
+          variant="segmented"
         >
           {#each READER_LINE_HEIGHTS as option}
-            <ToggleGroup.Item
-              class="min-w-0 flex-1 max-md:min-h-11 pointer-coarse:min-h-11"
-              value={option.value}
-            >
+            <ToggleGroup.Item class="flex-auto px-1 max-md:min-h-11" value={option.value}>
               {option.label}
             </ToggleGroup.Item>
           {/each}
@@ -174,17 +171,17 @@
         <Field.Title id="reader-width-label">Width</Field.Title>
         <ToggleGroup.Root
           aria-labelledby="reader-width-label"
+          bind:value={() => preferences.width, setWidth}
           class="w-full"
-          onValueChange={setWidth}
           size="sm"
+          spacing={1}
           type="single"
-          value={preferences.width}
-          variant="outline"
+          variant="segmented"
         >
           {#each READER_WIDTHS as option}
             <ToggleGroup.Item
               aria-label={`${option.label} article width`}
-              class="min-w-0 flex-1 max-md:min-h-11 pointer-coarse:min-h-11"
+              class="flex-auto px-1 max-md:min-h-11"
               value={option.value}
             >
               {option.label}

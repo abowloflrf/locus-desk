@@ -380,8 +380,6 @@
   }
   .completed-section {
     margin-top: 32px;
-    padding-top: 16px;
-    border-top: 1px solid var(--border);
   }
   .completed-section h2 {
     margin: 0 0 8px;
@@ -418,8 +416,7 @@
       gap: 0;
     }
     .completed-section {
-      margin-top: 16px;
-      padding-top: 8px;
+      margin-top: 24px;
     }
     .completed-section h2 {
       margin-bottom: 4px;

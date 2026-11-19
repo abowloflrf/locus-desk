@@ -73,7 +73,7 @@
           bind:value={selectedLanguage}
           onValueChange={(value) => void changeLanguage(value)}
           disabled={saving}
-          variant="outline"
+          variant="segmented"
           spacing={2}
           aria-labelledby="language-label"
           aria-describedby={error ? 'language-description language-error' : 'language-description'}

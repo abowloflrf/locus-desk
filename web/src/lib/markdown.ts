@@ -46,6 +46,7 @@ export function renderMarkdown(source: string, highlights = new Map<string, stri
   });
   const clean = DOMPurify.sanitize(rendered, {
     ALLOWED_ATTR: ['class', 'checked', 'disabled', 'href', 'start', 'title', 'type'],
+    ADD_ATTR: (attribute, tag) => tag === 'img' && (attribute === 'src' || attribute === 'alt'),
     ALLOWED_TAGS: [
       'a',
       'blockquote',
@@ -60,6 +61,7 @@ export function renderMarkdown(source: string, highlights = new Map<string, stri
       'h5',
       'h6',
       'hr',
+      'img',
       'input',
       'li',
       'ol',
@@ -78,13 +80,11 @@ export function renderMarkdown(source: string, highlights = new Map<string, stri
     ALLOW_ARIA_ATTR: false,
     ALLOW_DATA_ATTR: false,
     FORBID_ATTR: ['style', 'srcset'],
+    RETURN_DOM_FRAGMENT: true,
   });
 
-  const template = document.createElement('template');
-  template.innerHTML = clean;
-
   // Keep only syntax token classes inside code, never user-supplied application classes.
-  for (const element of template.content.querySelectorAll('[class]')) {
+  for (const element of clean.querySelectorAll('[class]')) {
     const classes = element.matches('pre code span')
       ? [...element.classList].filter(isSyntaxClass)
       : [];
@@ -92,7 +92,7 @@ export function renderMarkdown(source: string, highlights = new Map<string, stri
     else element.removeAttribute('class');
   }
 
-  for (const anchor of template.content.querySelectorAll('a')) {
+  for (const anchor of clean.querySelectorAll('a')) {
     const href = anchor.getAttribute('href');
     if (!href || !isSafeLink(href)) {
       anchor.removeAttribute('href');
@@ -108,7 +108,18 @@ export function renderMarkdown(source: string, highlights = new Map<string, stri
     }
   }
 
-  for (const input of template.content.querySelectorAll('input')) {
+  for (const image of clean.querySelectorAll('img')) {
+    const src = image.getAttribute('src');
+    if (!src || !isSafeImageSource(src)) {
+      image.replaceWith(image.alt);
+      continue;
+    }
+
+    image.setAttribute('loading', 'lazy');
+    image.setAttribute('referrerpolicy', 'no-referrer');
+  }
+
+  for (const input of clean.querySelectorAll('input')) {
     if (input.getAttribute('type') !== 'checkbox') {
       input.remove();
       continue;
@@ -118,6 +129,8 @@ export function renderMarkdown(source: string, highlights = new Map<string, stri
     input.removeAttribute('name');
   }
 
+  const template = document.createElement('template');
+  template.content.append(clean);
   return template.innerHTML;
 }
 
@@ -141,6 +154,15 @@ function isExternalLink(href: string): boolean {
     return (
       (url.protocol === 'http:' || url.protocol === 'https:') && url.origin !== new URL(base).origin
     );
+  } catch {
+    return false;
+  }
+}
+
+function isSafeImageSource(src: string): boolean {
+  try {
+    const { protocol } = new URL(src, browserBaseUrl());
+    return protocol === 'http:' || protocol === 'https:';
   } catch {
     return false;
   }

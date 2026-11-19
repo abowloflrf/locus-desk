@@ -34,7 +34,7 @@ it('opens overflowing memos in a dialog and keeps the timeline collapsed', async
     props: {
       note: {
         uid: 'long-note',
-        content: 'Memo with [a link](https://example.com)',
+        content: 'Memo with ![A photo](https://example.com/photo.png)',
         pinned: true,
         status: 'ACTIVE',
         tags: [],
@@ -51,6 +51,7 @@ it('opens overflowing memos in a dialog and keeps the timeline collapsed', async
   measure();
   await tick();
   expect(target.querySelector('.pin-label')).toBeNull();
+  expect(target.querySelector('.note-preview img')?.getAttribute('alt')).toBe('A photo');
   const button = target.querySelector<HTMLButtonElement>('.memo-expand')!;
   expect(button.textContent).toContain('More');
   expect(button.getAttribute('aria-haspopup')).toBe('dialog');
@@ -59,6 +60,9 @@ it('opens overflowing memos in a dialog and keeps the timeline collapsed', async
   await tick();
   await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Memo with');
+  expect(document.querySelector('[role="dialog"] img')?.getAttribute('src')).toBe(
+    'https://example.com/photo.png',
+  );
   expect(target.querySelector('.note-preview.collapsed')).not.toBeNull();
   const close = document.querySelector<HTMLButtonElement>('[data-slot="dialog-close"]')!;
   close.click();

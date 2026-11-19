@@ -7,6 +7,8 @@
       variant: {
         default: 'bg-transparent',
         outline: 'border border-input bg-transparent shadow-none hover:bg-muted',
+        segmented:
+          'bg-transparent data-[state=on]:bg-accent data-[state=on]:font-semibold data-[state=on]:text-accent-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11',
         workspace: 'bg-transparent',
         priority:
           'bg-transparent data-[priority=high]:text-priority-high data-[priority=high]:hover:text-priority-high',

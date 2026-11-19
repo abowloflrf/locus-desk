@@ -48,6 +48,7 @@
   let sidebarCollapsed = $state(false);
   let todoOpen = $state(false);
   let topbarHidden = $state(false);
+  let topbarScrolled = $state(false);
   let workspaceLayout = $state<WorkspaceLayout>('split');
   let todoButton = $state<HTMLButtonElement | null>(null);
   let lastScrollTop = 0;
@@ -104,6 +105,7 @@
 
   function handleWorkspaceScroll(event: Event): void {
     const scrollTop = (event.currentTarget as HTMLElement).scrollTop;
+    topbarScrolled = scrollTop > 0;
     if (!mobile) {
       lastScrollTop = scrollTop;
       scrollDelta = 0;
@@ -173,11 +175,17 @@
         <span>Workspace</span>
         <ToggleGroup.Root
           aria-label="Workspace layout"
-          bind:value={workspaceLayout}
+          bind:value={
+            () => workspaceLayout,
+            (value) => {
+              if (value) workspaceLayout = value as WorkspaceLayout;
+            }
+          }
           class="shrink-0"
           size="sm"
+          spacing={1}
           type="single"
-          variant="outline"
+          variant="segmented"
         >
           <ToggleGroup.Item aria-label="Show Memos only" title="Memos only" value="notes">
             <PanelLeft />
@@ -197,7 +205,11 @@
         (!compact && current === 'home' && workspaceLayout === 'todo')}
       onscroll={handleWorkspaceScroll}
     >
-      <header class:topbar-hidden={topbarHidden} class="compact-topbar">
+      <header
+        class:topbar-hidden={topbarHidden}
+        class:topbar-scrolled={topbarScrolled}
+        class="compact-topbar"
+      >
         <a
           href={mobile ? '/notes' : '/'}
           onclick={(event) => {
@@ -333,9 +345,12 @@
     justify-content: space-between;
     gap: 16px;
     padding: 8px 24px;
-    border-bottom: 1px solid var(--border);
     font-size: 14px;
     font-weight: 600;
+  }
+
+  .workspace-toolbar :global([data-state='on'] svg) {
+    stroke-width: 2.5;
   }
 
   .workspace-column {
@@ -512,6 +527,10 @@
       padding-bottom: 0;
       padding-right: calc(16px + env(safe-area-inset-right));
       padding-left: calc(16px + env(safe-area-inset-left));
+    }
+
+    .compact-topbar:not(.topbar-scrolled) {
+      border-bottom-color: transparent;
     }
 
     .compact-topbar.topbar-hidden:not(:focus-within) {

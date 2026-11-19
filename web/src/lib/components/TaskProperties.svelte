@@ -16,7 +16,6 @@
   import { Calendar } from './ui/calendar';
   import * as Popover from './ui/popover';
   import * as ToggleGroup from './ui/toggle-group';
-  import { Separator } from './ui/separator';
   import { Spinner } from './ui/spinner';
   import * as Field from './ui/field';
 
@@ -184,11 +183,11 @@
           onclick={() => setDate(null)}><CalendarOff /></Button
         >
       </div>
-      <Separator />
       <ToggleGroup.Root
         type="single"
         variant="priority"
         spacing={1}
+        class="mt-2"
         aria-label="Task priority"
         bind:value={
           () => String(priority),

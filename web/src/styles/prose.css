@@ -115,6 +115,11 @@
     line-height: 1.55;
   }
 
+  .markdown-content pre {
+    background: var(--muted);
+    border: 0;
+  }
+
   .prose-content pre > span {
     display: block;
     margin-bottom: 8px;
