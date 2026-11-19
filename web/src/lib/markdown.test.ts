@@ -32,6 +32,14 @@ const answer = 42;
     expect(template.content.querySelector('img, script, [style]')).toBeNull();
   });
 
+  it('preserves trailing blank lines when applying syntax highlighting', async () => {
+    const source = '```js\nfirst()\n\n\n```';
+    const template = document.createElement('template');
+    template.innerHTML = await renderHighlightedMarkdown(source);
+    expect(template.content.querySelector('code')?.textContent).toBe('first()\n\n\n');
+    expect(template.content.querySelector('code span')).not.toBeNull();
+  });
+
   it('loads the supported languages and preserves multiline code', async () => {
     const examples = {
       bash: 'echo "hello"',

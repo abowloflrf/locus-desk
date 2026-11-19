@@ -25,7 +25,9 @@ it('keeps edited content visible when an older highlight completes later', async
         pending.set(source, resolve);
       }),
   );
-  const content = writable('Old memo');
+  const oldMemo = '```js\noldCode()\n```';
+  const newMemo = '```js\nnewCode()\n```';
+  const content = writable(oldMemo);
   const reactive = fromStore(content);
   component = mount(MarkdownContent, {
     target: document.body,
@@ -36,15 +38,18 @@ it('keeps edited content visible when an older highlight completes later', async
     },
   });
   await tick();
-  expect(document.body.textContent).toBe('Old memo\n');
-  content.set('New memo');
+  expect(document.querySelector('code')?.textContent).toBe('oldCode()\n');
+  content.set(newMemo);
   await tick();
-  expect(document.body.textContent).toBe('New memo\n');
-  pending.get('New memo')!('<p>New highlighted memo</p>');
+  const copy = document.querySelector<HTMLButtonElement>('button[command="--copy"]')!;
+  copy.focus();
+  expect(document.querySelector('code')?.textContent).toBe('newCode()\n');
+  pending.get(newMemo)!('<pre><code><span class="shiki-fg-ab5959">newCode()</span>\n</code></pre>');
   await tick();
-  pending.get('Old memo')!('<p>Old highlighted memo</p>');
+  pending.get(oldMemo)!('<pre><code><span>oldCode()</span>\n</code></pre>');
   await tick();
-  expect(document.body.textContent).toBe('New highlighted memo');
+  expect(document.querySelector('code .shiki-fg-ab5959')?.textContent).toBe('newCode()');
+  expect(document.activeElement).toBe(copy);
 });
 
 it('leaves readable content when asynchronous highlighting fails', async () => {
@@ -56,4 +61,39 @@ it('leaves readable content when asynchronous highlighting fails', async () => {
   await tick();
   await tick();
   expect(document.querySelector('code')?.textContent).toBe('const n = 1;\n');
+});
+
+it('copies only the chosen block with its whitespace and literal markup intact', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  try {
+    const code = '\n\tconst value = "<tag>&lt;";  \n\n';
+    vi.mocked(renderHighlightedMarkdown).mockRejectedValue(new Error('Language download failed'));
+    component = mount(MarkdownContent, {
+      target: document.body,
+      props: { content: `Inline \`text\`\n\n\`\`\`\nfirst\n\`\`\`\n\n\`\`\`js\n${code}\`\`\`` },
+    });
+    await tick();
+    const buttons = document.querySelectorAll<HTMLButtonElement>('button[command="--copy"]');
+    expect(buttons).toHaveLength(2);
+    buttons[1]!.click();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(code);
+    await vi.waitFor(() => {
+      expect(
+        document.querySelector('[data-copy-feedback="success"] [role="status"]')?.textContent,
+      ).toBe('Copied');
+    });
+
+    writeText.mockRejectedValueOnce(new Error('Permission denied'));
+    buttons[0]!.click();
+    await vi.waitFor(() => {
+      expect(
+        document.querySelector('[data-copy-feedback="error"] [role="status"]')?.textContent,
+      ).toBe('Copy failed');
+    });
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
 });

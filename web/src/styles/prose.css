@@ -41,6 +41,7 @@
   .prose-content ol,
   .prose-content blockquote,
   .prose-content pre,
+  .prose-content :where(.markdown-code-block),
   .prose-content figure {
     margin: 0 0 var(--prose-block-gap, 0.7em);
   }

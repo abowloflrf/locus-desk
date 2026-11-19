@@ -67,6 +67,21 @@
     };
   }
 
+  function openReaderOnPreviewFocus(event: FocusEvent & { currentTarget: HTMLDivElement }) {
+    const target = event.target;
+    if (!overflowing || !(target instanceof HTMLElement) || target instanceof HTMLTextAreaElement) {
+      return;
+    }
+    if (target.matches('button[command="--copy"]')) {
+      if (
+        target.getBoundingClientRect().bottom <= event.currentTarget.getBoundingClientRect().bottom
+      ) {
+        return;
+      }
+    }
+    readerOpen = true;
+  }
+
   let editing = $state(false);
   let noteElement = $state<HTMLElement | null>(null);
   let editMinHeight = $state(0);
@@ -182,9 +197,7 @@
         class:collapsed={overflowing}
         id={`memo-content-${note.uid}`}
         style:--preview-height={`${previewHeight}px`}
-        onfocusin={() => {
-          if (overflowing) readerOpen = true;
-        }}
+        onfocusin={openReaderOnPreviewFocus}
       >
         <div use:measurePreview>
           <MarkdownContent content={note.content} />
@@ -389,7 +402,7 @@
 
   .note-preview.collapsed {
     max-height: var(--preview-height);
-    overflow: hidden;
+    overflow: clip;
     mask-image: linear-gradient(to bottom, black calc(100% - 48px), transparent);
   }
 

@@ -26,10 +26,11 @@ export function renderMarkdown(source: string, highlights = new Map<string, stri
     renderer: {
       code(token) {
         const highlighted = highlights.get(`${token.lang ?? ''}\0${token.text}`) ?? null;
+        const newline = token.text && !token.text.endsWith('\n') ? '\n' : '';
         const block =
           highlighted === null
             ? new Renderer().code(token)
-            : `<pre><code>${highlighted}\n</code></pre>`;
+            : `<pre><code>${highlighted}${newline}</code></pre>`;
         const language = token.lang?.trim().split(/\s+/, 1)[0];
         if (!language) return block;
         const label = document.createElement('span');
