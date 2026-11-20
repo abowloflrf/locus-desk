@@ -1,5 +1,43 @@
 export type ProtectedRoute = 'home' | 'notes' | 'library' | 'tasks' | 'archive' | 'settings';
-export type AppRoute = ProtectedRoute | 'login';
+export type AppRoute = ProtectedRoute | 'login' | 'memo' | 'memo-editor';
+export type MemoListRoute = 'home' | 'notes' | 'archive';
+export type StaticRoute = ProtectedRoute | 'login';
+export const newMemoPath = '/notes/new';
+
+export function memoUidFromPath(pathname: string, editing = false): string | undefined {
+  const pattern = editing ? /^\/notes\/([^/]+)\/edit\/?$/ : /^\/notes\/([^/]+)\/?$/;
+  const segment = pattern.exec(pathname)?.[1];
+  if (!segment) return;
+  try {
+    const uid = decodeURIComponent(segment);
+    if (uid !== '.' && uid !== '..') return uid;
+  } catch {
+    return;
+  }
+}
+
+export function pathForMemo(uid: string): string {
+  return `/notes/${encodeURIComponent(uid)}`;
+}
+
+export function pathForMemoEditor(uid?: string): string {
+  return uid === undefined ? newMemoPath : `${pathForMemo(uid)}/edit`;
+}
+
+export function isMemoListRoute(route: unknown): route is MemoListRoute {
+  return route === 'home' || route === 'notes' || route === 'archive';
+}
+
+export function isPlainLinkClick(event: MouseEvent): boolean {
+  return (
+    !event.defaultPrevented &&
+    event.button === 0 &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey
+  );
+}
 
 export function routeFromPath(pathname: string): AppRoute {
   if (pathname === '/settings') return 'settings';
@@ -8,10 +46,18 @@ export function routeFromPath(pathname: string): AppRoute {
   if (pathname === '/library') return 'library';
   if (pathname === '/tasks') return 'tasks';
   if (pathname === '/archive') return 'archive';
+  if (
+    pathname === newMemoPath ||
+    pathname === `${newMemoPath}/` ||
+    memoUidFromPath(pathname, true)
+  ) {
+    return 'memo-editor';
+  }
+  if (memoUidFromPath(pathname)) return 'memo';
   return 'home';
 }
 
-export function pathForRoute(route: AppRoute): string {
+export function pathForRoute(route: StaticRoute): string {
   if (route === 'settings') return '/settings';
   if (route === 'login') return '/login';
   if (route === 'notes') return '/notes';
@@ -22,7 +68,6 @@ export function pathForRoute(route: AppRoute): string {
 }
 
 export function safeReturnPath(pathname: string): string {
-  return ['/', '/notes', '/library', '/tasks', '/archive', '/settings'].includes(pathname)
-    ? pathname
-    : '/';
+  const route = routeFromPath(pathname);
+  return route === 'home' || route === 'login' ? '/' : pathname;
 }

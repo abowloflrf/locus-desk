@@ -2,45 +2,48 @@
   import Archive from '@lucide/svelte/icons/archive';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import Pencil from '@lucide/svelte/icons/pencil';
+  import Maximize from '@lucide/svelte/icons/maximize';
   import Pin from '@lucide/svelte/icons/pin';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Trash2 from '@lucide/svelte/icons/trash-2';
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
 
-  import { errorMessage } from '../api/client';
   import type { Note } from '../api/types';
   import { getMemoDrafts } from '../memo-drafts';
+  import { isPlainLinkClick, pathForMemo } from '../routes';
   import { formatNoteTimestamp } from '../utils/date';
-  import MarkdownEditor from './MarkdownEditor.svelte';
+  import MemoEditor from './MemoEditor.svelte';
   import MarkdownContent from './MarkdownContent.svelte';
   import { Badge } from './ui/badge';
   import { Button } from './ui/button';
-  import * as Field from './ui/field';
   import * as Dialog from './ui/dialog';
   import * as DropdownMenu from './ui/dropdown-menu';
-  import { Spinner } from './ui/spinner';
 
   let {
     note,
     timeZone,
     mode = 'active',
     busy,
+    startEditing = false,
     onSave,
     onPin,
     onArchive,
     onRestore,
     onDelete,
+    onOpenMemo,
     onTag,
   }: {
     note: Note;
     timeZone: string;
     mode?: 'active' | 'archive';
     busy: boolean;
+    startEditing?: boolean;
     onSave: (note: Note, content: string) => Promise<void>;
     onPin?: (note: Note) => Promise<void>;
     onArchive?: (note: Note) => Promise<void>;
     onRestore?: (note: Note) => Promise<void>;
     onDelete: (note: Note) => void;
+    onOpenMemo?: (uid: string, editing?: boolean) => void;
     onTag?: (tag: string) => void;
   } = $props();
 
@@ -82,12 +85,10 @@
     readerOpen = true;
   }
 
-  let editing = $state(false);
+  let editing = $state(untrack(() => startEditing));
   let noteElement = $state<HTMLElement | null>(null);
   let editMinHeight = $state(0);
   let actionsOpen = $state(false);
-  let draft = $state('');
-  let editError = $state<string | null>(null);
   let moreButton = $state<HTMLButtonElement | null>(null);
   const drafts = getMemoDrafts();
   const savedDraft = $derived(drafts?.read(note.uid) ?? null);
@@ -95,46 +96,13 @@
   function beginEdit(): void {
     // Keep the loading editor from shrinking the scroll range at the end of the list.
     editMinHeight = noteElement?.getBoundingClientRect().height ?? 0;
-    draft = savedDraft ?? note.content;
-    editError = null;
     editing = true;
-  }
-
-  function updateDraft(value: string): void {
-    draft = value;
-    drafts?.write(note.uid, value === note.content ? null : value);
   }
 
   async function closeEditor(): Promise<void> {
     editing = false;
-    editError = null;
     await tick();
     moreButton?.focus({ preventScroll: true });
-  }
-
-  function cancelEdit(): void {
-    if (busy) return;
-    drafts?.write(note.uid, null);
-    void closeEditor();
-  }
-
-  async function save(): Promise<void> {
-    if (busy) return;
-    const uid = note.uid;
-    const submittedDraft = draft;
-    if (!submittedDraft.trim()) {
-      editError = 'A memo cannot be empty.';
-      return;
-    }
-
-    editError = null;
-    try {
-      await onSave(note, submittedDraft);
-      if (drafts?.read(uid) === submittedDraft) drafts.write(uid, null);
-      await closeEditor();
-    } catch (cause) {
-      editError = errorMessage(cause, 'Unable to save the memo.');
-    }
   }
 
   async function handlePin(): Promise<void> {
@@ -169,28 +137,14 @@
   </div>
   <div class="note-body">
     {#if editing}
-      <div class="note-edit-form">
-        <MarkdownEditor
-          disabled={busy}
-          id={`edit-note-${note.uid}`}
-          label="Edit memo"
-          invalid={Boolean(editError)}
-          describedBy={editError ? `edit-note-error-${note.uid}` : undefined}
-          onCancel={cancelEdit}
-          onSave={() => void save()}
-          bind:value={() => draft, updateDraft}
-        />
-        {#if editError}
-          <Field.Error class="mt-2" id={`edit-note-error-${note.uid}`}>{editError}</Field.Error>
-        {/if}
-        <div class="inline-form-actions">
-          <Button disabled={busy} onclick={cancelEdit} variant="secondary">Cancel</Button>
-          <Button disabled={busy || !draft.trim()} onclick={() => void save()}>
-            {#if busy}<Spinner data-icon="inline-start" />{/if}
-            {busy ? 'Saving…' : 'Save'}
-          </Button>
-        </div>
-      </div>
+      <MemoEditor
+        {note}
+        {busy}
+        onExit={closeEditor}
+        onSave={(content) => onSave(note, content)}
+        onSaved={closeEditor}
+        onFocusEdit={onOpenMemo ? () => onOpenMemo?.(note.uid, true) : undefined}
+      />
     {:else}
       <div
         class="note-preview"
@@ -257,6 +211,21 @@
         {#if actionsOpen}
           <DropdownMenu.Content align="end" class="w-40" forceMount>
             <DropdownMenu.Group>
+              <DropdownMenu.Item
+                class="min-h-11 md:min-h-0 pointer-coarse:min-h-11"
+                onclick={(event) => {
+                  if (!onOpenMemo || !isPlainLinkClick(event)) return;
+                  event.preventDefault();
+                  onOpenMemo(note.uid);
+                }}
+              >
+                {#snippet child({ props })}
+                  <a {...props} href={pathForMemo(note.uid)}>
+                    <Maximize aria-hidden="true" />
+                    Focus view
+                  </a>
+                {/snippet}
+              </DropdownMenu.Item>
               {#if mode === 'active'}
                 <DropdownMenu.Item
                   aria-label={note.pinned ? 'Unpin memo' : 'Pin memo'}
@@ -435,10 +404,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
-    margin-top: 8px;
-  }
-
-  .note-edit-form .inline-form-actions {
     margin-top: 8px;
   }
 

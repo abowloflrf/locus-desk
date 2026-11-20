@@ -1,27 +1,32 @@
 <script lang="ts">
+  import Maximize from '@lucide/svelte/icons/maximize';
   import { onMount, tick } from 'svelte';
   import * as Field from '$lib/components/ui/field';
   import * as InputGroup from '$lib/components/ui/input-group';
+  import { Button } from '$lib/components/ui/button';
   import { Spinner } from '$lib/components/ui/spinner';
   import { cn } from '$lib/utils';
 
   import { errorMessage } from '../api/client';
   import type { Note } from '../api/types';
-  import { getMemoDrafts } from '../memo-drafts';
+  import { getMemoDrafts, newMemoDraftKey } from '../memo-drafts';
+  import { isPlainLinkClick, newMemoPath } from '../routes';
 
   let {
     focusOnOpen = false,
     onCreate,
+    onFocusEdit,
   }: {
     focusOnOpen?: boolean;
     onCreate: (content: string) => Promise<Note>;
+    onFocusEdit?: () => void;
   } = $props();
 
   const drafts = getMemoDrafts();
-  const draftKey = 'new';
   let standaloneContent = $state('');
-  const content = $derived(drafts ? (drafts.read(draftKey) ?? '') : standaloneContent);
-  let busy = $state(false);
+  const content = $derived(drafts ? (drafts.read(newMemoDraftKey) ?? '') : standaloneContent);
+  let submitting = $state(false);
+  const busy = $derived(submitting || drafts?.isSaving(newMemoDraftKey) === true);
   let error = $state<string | null>(null);
   let showActions = $derived(Boolean(content) || busy || Boolean(error));
   let textarea = $state<HTMLTextAreaElement | null>(null);
@@ -36,7 +41,7 @@
   });
 
   function updateContent(value: string): void {
-    if (drafts) drafts.write(draftKey, value || null);
+    if (drafts) drafts.write(newMemoDraftKey, value || null);
     else standaloneContent = value;
   }
 
@@ -50,15 +55,19 @@
       return;
     }
 
-    busy = true;
+    submitting = true;
     error = null;
     try {
-      await onCreate(submittedContent);
-      if (content === submittedContent) updateContent('');
+      if (drafts) {
+        await drafts.save(newMemoDraftKey, submittedContent, () => onCreate(submittedContent));
+      } else {
+        await onCreate(submittedContent);
+        if (content === submittedContent) updateContent('');
+      }
     } catch (cause) {
       error = errorMessage(cause, 'Unable to save the memo.');
     } finally {
-      busy = false;
+      submitting = false;
       await tick();
       textarea?.focus();
       resizeTextarea();
@@ -66,6 +75,7 @@
   }
 
   function handleKeydown(event: KeyboardEvent): void {
+    if (event.isComposing || event.keyCode === 229) return;
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
       event.preventDefault();
       void submit();
@@ -97,9 +107,27 @@
         placeholder="Write a quick memo…"
         rows={2}
       />
-      <InputGroup.Addon align="block-end" class={cn(!showActions && 'hidden')}>
+      <InputGroup.Addon align="block-end" class={cn(!showActions && !onFocusEdit && 'hidden')}>
+        {#if onFocusEdit}
+          <Button
+            aria-label="Focus edit new memo"
+            class="min-h-11 md:min-h-0 pointer-coarse:min-h-11"
+            disabled={busy}
+            href={newMemoPath}
+            onclick={(event) => {
+              if (busy || !isPlainLinkClick(event)) return;
+              event.preventDefault();
+              onFocusEdit?.();
+            }}
+            size="sm"
+            variant="ghost"
+          >
+            <Maximize data-icon="inline-start" aria-hidden="true" />
+            Focus edit
+          </Button>
+        {/if}
         <InputGroup.Button
-          class="composer-submit ml-auto"
+          class={cn('composer-submit ml-auto', !showActions && 'hidden')}
           disabled={busy || !content.trim()}
           onclick={() => void submit()}
           size="sm"

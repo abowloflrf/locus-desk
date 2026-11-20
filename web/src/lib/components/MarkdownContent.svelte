@@ -4,7 +4,8 @@
   import { renderMarkdown, renderHighlightedMarkdown } from '../markdown';
   import MarkdownCodeControls from './MarkdownCodeControls.svelte';
 
-  let { content }: { content: string } = $props();
+  let { content, resolveRelativeUrls = false }: { content: string; resolveRelativeUrls?: boolean } =
+    $props();
 
   function enhanceCodeBlocks(node: HTMLElement) {
     const blocks = [...node.querySelectorAll<HTMLElement>('pre > code')];
@@ -54,7 +55,7 @@
 
 {#key content}
   <div class="markdown-content prose-content" {@attach enhanceCodeBlocks}>
-    {@html renderMarkdown(content)}
+    {@html renderMarkdown(content, { resolveRelativeUrls })}
   </div>
 {/key}
 

@@ -5,7 +5,7 @@
   import { errorMessage } from '../api/client';
   import { deleteNote, listNotes, updateNote } from '../api/notes';
   import type { Note, SessionInfo } from '../api/types';
-  import type { MemoListView } from '../memo-view';
+  import { restoreMemoListPosition, type MemoListView } from '../memo-view';
   import { provideMemoDrafts } from '../memo-drafts';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import NoteTimeline from '../components/NoteTimeline.svelte';
@@ -29,11 +29,20 @@
     type ListLoad,
   } from '../utils/pagination';
 
-  let { session, listView }: { session: SessionInfo; listView?: MemoListView } = $props();
+  let {
+    session,
+    listView,
+    onOpenMemo,
+  }: {
+    session: SessionInfo;
+    listView?: MemoListView;
+    onOpenMemo?: (uid: string, editing?: boolean) => void;
+  } = $props();
 
   let notes = $state<Note[]>([]);
   const drafts = provideMemoDrafts(() => session);
   let query = $state(untrack(() => listView?.query ?? ''));
+  let resumeEditUid = $state(untrack(() => listView?.resumeEditUid));
   let page = $state(0);
   let total = $state(0);
   let loading = $state(true);
@@ -54,8 +63,16 @@
   let disposed = false;
 
   onMount(() => {
-    void restoreMemoList(listView?.pages ?? 1, listView?.scrollTop ?? 0);
+    if (listView) listView.resumeEditUid = undefined;
+    const restoring = restoreMemoList(listView?.pages ?? 1, listView?.scrollTop ?? 0).finally(
+      () => {
+        resumeEditUid = undefined;
+      },
+    );
+    const refreshAfterFocusSave = () => void restoring.then(() => loadArchive('refresh'));
+    window.addEventListener('locus:memos-changed', refreshAfterFocusSave);
     return () => {
+      window.removeEventListener('locus:memos-changed', refreshAfterFocusSave);
       disposed = true;
       invalidateArchiveRequest();
       if (searchTimer) clearTimeout(searchTimer);
@@ -68,8 +85,7 @@
     const id = requestId;
     await tick();
     if (id !== requestId) return;
-    const scroller = pageElement?.closest<HTMLElement>('.workspace-column');
-    if (scroller) scroller.scrollTop = scrollTop;
+    restoreMemoListPosition(pageElement, scrollTop, listView);
   }
 
   async function loadArchive(load: ListLoad, lastPage = Math.max(1, page)): Promise<boolean> {
@@ -328,8 +344,10 @@
       mode="archive"
       {notes}
       onDelete={requestDelete}
+      {onOpenMemo}
       onRestore={handleRestore}
       onSave={handleSave}
+      {resumeEditUid}
       timeZone={session.workspace.timezone}
     />
   {/if}

@@ -1,12 +1,14 @@
-import { mount, unmount } from 'svelte';
+import { EditorView } from 'codemirror';
+import { mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from './App.svelte';
 import { getSession, login, logout } from './lib/api/auth';
+import { ApiClientError } from './lib/api/client';
 import { listLibraryItems } from './lib/api/library';
-import { createNote, listNotes, listTags } from './lib/api/notes';
+import { createNote, getNote, listNotes, listTags, updateNote } from './lib/api/notes';
 import { listTasks } from './lib/api/tasks';
-import type { SessionInfo } from './lib/api/types';
+import type { Note, SessionInfo } from './lib/api/types';
 
 vi.mock('./lib/api/auth', () => ({
   getSession: vi.fn(),
@@ -17,6 +19,7 @@ vi.mock('./lib/api/auth', () => ({
 vi.mock('./lib/api/notes', () => ({
   createNote: vi.fn(),
   deleteNote: vi.fn(),
+  getNote: vi.fn(),
   listNotes: vi.fn(),
   listTags: vi.fn(),
   updateNote: vi.fn(),
@@ -283,6 +286,337 @@ describe('App navigation focus', () => {
     }
   });
 });
+
+describe('Memo focus view', () => {
+  const note: Note = {
+    uid: 'focus-memo',
+    content: '# Focused memo\n\n![Diagram](images/diagram.png)\n\nThe end.',
+    createdAt: '2026-08-23T12:00:00.000Z',
+    updatedAt: '2026-08-23T12:00:00.000Z',
+    pinned: false,
+    status: 'ACTIVE',
+    tags: [],
+  };
+
+  it('opens the menu link and returns to the originating list and memo', async () => {
+    window.history.replaceState({}, '', '/notes');
+    vi.mocked(getSession).mockResolvedValue(oldSession);
+    vi.mocked(getNote).mockResolvedValue(note);
+    vi.mocked(listNotes).mockResolvedValue({ items: [note], page: 1, pageSize: 30, total: 1 });
+    const { component, target } = mountApp();
+    const getMore = () =>
+      target.querySelector<HTMLButtonElement>('[aria-label="More memo actions"]');
+
+    try {
+      await vi.waitFor(() => expect(getMore()).not.toBeNull());
+      const search = target.querySelector<HTMLInputElement>('input[type="search"]')!;
+      search.value = 'focused';
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+      target.querySelector<HTMLElement>('.workspace-column')!.scrollTop = 480;
+
+      getMore()!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+      const focusLink = await vi.waitFor(() => {
+        const link = document.querySelector<HTMLAnchorElement>(
+          'a[role="menuitem"][href="/notes/focus-memo"]',
+        );
+        expect(link).not.toBeNull();
+        return link!;
+      });
+      focusLink.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+
+      await vi.waitFor(() =>
+        expect(target.querySelector('main > .page > article h1')?.textContent).toBe('Focused memo'),
+      );
+      expect(window.location.pathname).toBe('/notes/focus-memo');
+      expect(getNote).toHaveBeenCalledExactlyOnceWith(note.uid, expect.any(AbortSignal));
+      expect(target.querySelector('.sidebar, .note-timeline, .note-preview')).toBeNull();
+      expect(target.querySelector('article img')?.getAttribute('src')).toBe(
+        `${window.location.origin}/images/diagram.png`,
+      );
+      expect(target.querySelector('article p:last-child')?.textContent).toBe('The end.');
+      expect(document.activeElement?.id).toBe('main-content');
+
+      target.querySelector<HTMLAnchorElement>('main a[href="/notes"]')!.click();
+      await vi.waitFor(() => expect(window.location.pathname).toBe('/notes'));
+      await vi.waitFor(() => {
+        expect(document.activeElement).toBe(getMore());
+        expect(target.querySelector<HTMLInputElement>('input[type="search"]')?.value).toBe(
+          'focused',
+        );
+        expect(target.querySelector<HTMLElement>('.workspace-column')?.scrollTop).toBe(480);
+      });
+      window.history.forward();
+      await vi.waitFor(() => expect(window.location.pathname).toBe('/notes/focus-memo'));
+      await vi.waitFor(() =>
+        expect(target.querySelector('main > .page > article h1')?.textContent).toBe('Focused memo'),
+      );
+    } finally {
+      await unmount(component);
+    }
+  });
+
+  it('returns to an archived memo deep link after sign-in', async () => {
+    window.history.replaceState({}, '', '/notes/focus-memo');
+    vi.mocked(getSession).mockRejectedValueOnce(
+      new ApiClientError(401, 'unauthorized', 'Sign in.'),
+    );
+    vi.mocked(getNote).mockResolvedValue({ ...note, status: 'ARCHIVED' });
+    const { component, target } = mountApp();
+
+    try {
+      await vi.waitFor(() => expect(target.querySelector('.login-page')).not.toBeNull());
+      expect(getNote).not.toHaveBeenCalled();
+      await signIn(target);
+      await vi.waitFor(() => {
+        expect(target.querySelector('article h1')?.textContent).toBe('Focused memo');
+        expect(target.querySelector('main a[href="/archive"]')?.textContent).toContain(
+          'Back to Archive',
+        );
+      });
+      expect(window.location.pathname).toBe('/notes/focus-memo');
+    } finally {
+      await unmount(component);
+    }
+  });
+
+  it('shows a missing memo without opening the timeline', async () => {
+    window.history.replaceState({}, '', '/notes/missing');
+    vi.mocked(getSession).mockResolvedValue(oldSession);
+    vi.mocked(getNote).mockRejectedValue(new ApiClientError(404, 'not_found', 'Not found.'));
+    const { component, target } = mountApp();
+
+    try {
+      await vi.waitFor(() =>
+        expect(target.querySelector('[role="alert"]')?.textContent).toContain('Memo not found.'),
+      );
+      expect(target.querySelector('main a[href="/notes"]')?.textContent).toContain('Back to Memos');
+      expect(listNotes).not.toHaveBeenCalled();
+    } finally {
+      await unmount(component);
+    }
+  });
+});
+
+describe('Memo focus editing', () => {
+  beforeEach(() => {
+    Object.defineProperties(Range.prototype, {
+      getClientRects: { configurable: true, value: () => [] },
+      getBoundingClientRect: { configurable: true, value: () => new DOMRect() },
+    });
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(Range.prototype, 'getClientRects');
+    Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
+  });
+
+  const note: Note = {
+    uid: 'archived-edit-memo',
+    content: 'Original memo',
+    createdAt: '2026-08-23T12:00:00.000Z',
+    updatedAt: '2026-08-23T12:00:00.000Z',
+    pinned: false,
+    status: 'ARCHIVED',
+    tags: [],
+  };
+
+  it('continues a new draft in both editors and creates the memo with the save shortcut', async () => {
+    window.history.replaceState({}, '', '/notes');
+    vi.mocked(getSession).mockResolvedValue(session('focus-composer', '2026-08-23'));
+    vi.mocked(createNote).mockImplementation(async ({ content }) => {
+      const saved = { ...note, uid: 'new-focused-memo', status: 'ACTIVE' as const, content };
+      vi.mocked(listNotes).mockResolvedValue({ items: [saved], page: 1, pageSize: 30, total: 1 });
+      return saved;
+    });
+
+    const { component, target } = mountApp();
+    const compose = () => target.querySelector<HTMLTextAreaElement>('#note-composer-input');
+    const focusEdit = () =>
+      target.querySelector<HTMLAnchorElement>('a[href="/notes/new"]')!.click();
+    const drafted = 'Started on the timeline';
+    const submitted = '# Written in focus\n\n  Keep this line.\n';
+    try {
+      await vi.waitFor(() => expect(compose()).not.toBeNull());
+      compose()!.value = drafted;
+      compose()!.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
+      focusEdit();
+
+      const editor = await getMemoEditor(target);
+      expect(window.location.pathname).toBe('/notes/new');
+      expect(target.querySelector('.sidebar, .note-composer, .note-timeline')).toBeNull();
+      expect(document.activeElement).toBe(editor.contentDOM);
+      expect(editor.state.doc.toString()).toBe(drafted);
+      editor.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          ctrlKey: true,
+          isComposing: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      expect(createNote).not.toHaveBeenCalled();
+
+      replaceMemoContent(editor, submitted);
+      editor.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      await vi.waitFor(() => {
+        expect(compose()?.value).toBe(submitted);
+        expect(document.activeElement).toBe(compose());
+      });
+      focusEdit();
+      const resumed = await getMemoEditor(target);
+      expect(resumed.state.doc.toString()).toBe(submitted);
+      resumed.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          metaKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+
+      await vi.waitFor(() =>
+        expect(target.querySelector('[data-focus-uid="new-focused-memo"]')).not.toBeNull(),
+      );
+      expect(window.location.pathname).toBe('/notes');
+      expect(createNote).toHaveBeenCalledExactlyOnceWith({ content: submitted });
+      expect(compose()?.value).toBe('');
+    } finally {
+      await unmount(component);
+    }
+  });
+
+  it('preserves an archived memo edit on error and restores it inline on return', async () => {
+    window.history.replaceState({}, '', '/archive');
+    vi.mocked(getSession).mockResolvedValue(session('focus-archive', '2026-08-23'));
+    vi.mocked(getNote).mockResolvedValue(note);
+    vi.mocked(listNotes).mockResolvedValue({ items: [note], page: 1, pageSize: 30, total: 1 });
+    vi.mocked(updateNote)
+      .mockRejectedValueOnce(new Error('Connection lost'))
+      .mockImplementation(async (_uid, { content }) => {
+        const saved = { ...note, content: content! };
+        vi.mocked(listNotes).mockResolvedValue({ items: [saved], page: 1, pageSize: 30, total: 1 });
+        return saved;
+      });
+    const getMore = () =>
+      target.querySelector<HTMLButtonElement>('[aria-label="More memo actions"]');
+    const focusEdit = () =>
+      target.querySelector<HTMLAnchorElement>(`a[href="/notes/${note.uid}/edit"]`)!.click();
+    const { component, target } = mountApp();
+
+    try {
+      await vi.waitFor(() => expect(getMore()).not.toBeNull());
+      getMore()!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+      const edit = await vi.waitFor(() => {
+        const action = document.querySelector<HTMLElement>(
+          '[role="menuitem"][aria-label="Edit memo"]',
+        );
+        expect(action).not.toBeNull();
+        return action!;
+      });
+      edit.click();
+      replaceMemoContent(await getMemoEditor(target), 'Draft from inline');
+      focusEdit();
+
+      await vi.waitFor(() => expect(target.querySelector('.archive-page')).toBeNull());
+      const focused = await getMemoEditor(target);
+      expect(focused.state.doc.toString()).toBe('Draft from inline');
+      const submitted = 'Draft continued in focus';
+      replaceMemoContent(focused, submitted);
+      target.querySelector<HTMLButtonElement>('.note-edit-form button:last-child')!.click();
+      await vi.waitFor(() => expect(target.textContent).toContain('Connection lost'));
+      expect(focused.state.doc.toString()).toBe(submitted);
+      target.querySelector<HTMLAnchorElement>('main a[href="/archive"]')!.click();
+
+      await vi.waitFor(() => expect(target.querySelector('.archive-page')).not.toBeNull());
+      const inline = await getMemoEditor(target);
+      expect(inline.state.doc.toString()).toBe(submitted);
+      expect(document.activeElement).toBe(inline.contentDOM);
+      focusEdit();
+      await vi.waitFor(() => expect(target.querySelector('.archive-page')).toBeNull());
+      await getMemoEditor(target);
+      target.querySelector<HTMLButtonElement>('.note-edit-form button:last-child')!.click();
+
+      await vi.waitFor(() => {
+        expect(target.querySelector('.archive-page .note-preview')?.textContent).toContain(
+          submitted,
+        );
+        expect(document.activeElement).toBe(getMore());
+      });
+      expect(updateNote).toHaveBeenCalledTimes(2);
+      expect(updateNote).toHaveBeenLastCalledWith(note.uid, { content: submitted });
+    } finally {
+      await unmount(component);
+    }
+  });
+
+  it('prevents a second create while a focus save is in flight after browser Back', async () => {
+    window.history.replaceState({}, '', '/notes');
+    vi.mocked(getSession).mockResolvedValue(session('focus-save-in-flight', '2026-08-23'));
+    const pending = deferred<Note>();
+    vi.mocked(createNote).mockReturnValue(pending.promise);
+    const { component, target } = mountApp();
+    try {
+      const focusEdit = await vi.waitFor(() => {
+        const link = target.querySelector<HTMLAnchorElement>('a[href="/notes/new"]');
+        expect(link).not.toBeNull();
+        return link!;
+      });
+      focusEdit.click();
+      const editor = await getMemoEditor(target);
+      replaceMemoContent(editor, 'Saving in the background');
+      await tick();
+      target.querySelector<HTMLButtonElement>('.note-edit-form button:last-child')!.click();
+      expect(createNote).toHaveBeenCalledOnce();
+
+      window.history.back();
+      const composer = await vi.waitFor(() => {
+        const input = target.querySelector<HTMLTextAreaElement>('#note-composer-input');
+        expect(input?.disabled).toBe(true);
+        return input!;
+      });
+      target.querySelector<HTMLButtonElement>('.composer-submit')!.click();
+      expect(createNote).toHaveBeenCalledOnce();
+
+      const saved = {
+        ...note,
+        uid: 'background-save',
+        status: 'ACTIVE' as const,
+        content: 'Saving in the background',
+      };
+      vi.mocked(listNotes).mockResolvedValue({ items: [saved], page: 1, pageSize: 30, total: 1 });
+      pending.resolve(saved);
+      await vi.waitFor(() => {
+        expect(composer.value).toBe('');
+        expect(composer.disabled).toBe(false);
+        expect(target.querySelector('[data-focus-uid="background-save"]')).not.toBeNull();
+      });
+    } finally {
+      await unmount(component);
+    }
+  });
+});
+
+async function getMemoEditor(root: HTMLElement): Promise<EditorView> {
+  return vi.waitFor(() => {
+    const node = root.querySelector<HTMLElement>('.cm-editor');
+    expect(node).not.toBeNull();
+    return EditorView.findFromDOM(node!)!;
+  });
+}
+
+function replaceMemoContent(editor: EditorView, content: string): void {
+  editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: content } });
+}
 
 function mountApp(): { component: ReturnType<typeof mount>; target: HTMLDivElement } {
   const target = document.createElement('div');

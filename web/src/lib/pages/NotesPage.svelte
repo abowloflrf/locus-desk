@@ -6,7 +6,7 @@
   import { errorMessage } from '../api/client';
   import { createNote, deleteNote, listNotes, listTags, updateNote } from '../api/notes';
   import type { Note, SessionInfo, UpdateNoteRequest } from '../api/types';
-  import type { MemoListView } from '../memo-view';
+  import { restoreMemoListPosition, type MemoListView } from '../memo-view';
   import { provideMemoDrafts } from '../memo-drafts';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import NoteComposer from '../components/NoteComposer.svelte';
@@ -36,6 +36,7 @@
     session,
     listView,
     onOpenArchive,
+    onOpenMemo,
     focusComposerOnOpen = false,
     focusSearchRequested = false,
     onSearchFocused,
@@ -43,6 +44,7 @@
     session: SessionInfo;
     listView?: MemoListView;
     onOpenArchive?: () => void;
+    onOpenMemo?: (uid: string | undefined, editing?: boolean) => void;
     focusComposerOnOpen?: boolean;
     focusSearchRequested?: boolean;
     onSearchFocused?: () => void;
@@ -53,6 +55,7 @@
   const drafts = provideMemoDrafts(() => session);
   let query = $state(untrack(() => listView?.query ?? ''));
   let selectedTag = $state(untrack(() => listView?.tag ?? ''));
+  let resumeEditUid = $state(untrack(() => listView?.resumeEditUid));
   let page = $state(0);
   let total = $state(0);
   let loading = $state(true);
@@ -83,10 +86,24 @@
   });
 
   onMount(() => {
-    void restoreMemoList(listView?.pages ?? 1, listView?.scrollTop ?? 0);
+    if (listView) listView.resumeEditUid = undefined;
+    const restoring = restoreMemoList(listView?.pages ?? 1, listView?.scrollTop ?? 0).finally(
+      () => {
+        resumeEditUid = undefined;
+      },
+    );
     void refreshTags();
+    const refreshAfterFocusSave = () => {
+      void restoring.then(() => {
+        if (disposed) return;
+        void refreshTags();
+        void loadNotesPage('refresh');
+      });
+    };
+    window.addEventListener('locus:memos-changed', refreshAfterFocusSave);
 
     return () => {
+      window.removeEventListener('locus:memos-changed', refreshAfterFocusSave);
       disposed = true;
       invalidateListRequest();
       tagController?.abort();
@@ -100,8 +117,7 @@
     const id = requestId;
     await tick();
     if (id !== requestId) return;
-    const scroller = pageElement?.closest<HTMLElement>('.workspace-column');
-    if (scroller) scroller.scrollTop = scrollTop;
+    restoreMemoListPosition(pageElement, scrollTop, listView);
   }
 
   async function loadNotesPage(load: ListLoad, lastPage = Math.max(1, page)): Promise<boolean> {
@@ -422,7 +438,11 @@
     </Button>
   </header>
 
-  <NoteComposer focusOnOpen={focusComposerOnOpen} onCreate={handleCreate} />
+  <NoteComposer
+    focusOnOpen={focusComposerOnOpen}
+    onCreate={handleCreate}
+    onFocusEdit={onOpenMemo ? () => onOpenMemo?.(undefined, true) : undefined}
+  />
 
   {#if tags.length > 0}
     <div class="tag-toolbar">
@@ -486,9 +506,11 @@
       {notes}
       onArchive={handleArchive}
       onDelete={requestDelete}
+      {onOpenMemo}
       onPin={handlePin}
       onSave={handleSave}
       onTag={selectTag}
+      {resumeEditUid}
       timeZone={session.workspace.timezone}
     />
   {/if}

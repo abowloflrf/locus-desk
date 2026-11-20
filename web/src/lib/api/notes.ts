@@ -28,6 +28,10 @@ export function createNote(payload: CreateNoteRequest): Promise<Note> {
   return request<Note>('/notes', { body: payload, method: 'POST' });
 }
 
+export function getNote(uid: string, signal?: AbortSignal): Promise<Note> {
+  return request<Note>(`/notes/${encodeURIComponent(uid)}`, { method: 'GET', signal });
+}
+
 export function updateNote(uid: string, payload: UpdateNoteRequest): Promise<Note> {
   return request<Note>(`/notes/${encodeURIComponent(uid)}`, { body: payload, method: 'PATCH' });
 }

@@ -14,6 +14,8 @@
     onArchive,
     onRestore,
     onDelete,
+    onOpenMemo,
+    resumeEditUid,
     onTag,
   }: {
     notes: Note[];
@@ -25,6 +27,8 @@
     onArchive?: (note: Note) => Promise<void>;
     onRestore?: (note: Note) => Promise<void>;
     onDelete: (note: Note) => void;
+    onOpenMemo?: (uid: string, editing?: boolean) => void;
+    resumeEditUid?: string;
     onTag?: (tag: string) => void;
   } = $props();
 
@@ -51,10 +55,12 @@
             {note}
             {onArchive}
             {onDelete}
+            {onOpenMemo}
             {onPin}
             {onRestore}
             {onSave}
             {onTag}
+            startEditing={note.uid === resumeEditUid}
             {timeZone}
           />
         {/each}
@@ -73,10 +79,12 @@
             {note}
             {onArchive}
             {onDelete}
+            {onOpenMemo}
             {onPin}
             {onRestore}
             {onSave}
             {onTag}
+            startEditing={note.uid === resumeEditUid}
             {timeZone}
           />
         {/each}

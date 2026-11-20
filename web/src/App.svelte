@@ -14,16 +14,27 @@
   import { Spinner } from './lib/components/ui/spinner';
   import LoginPage from './lib/pages/LoginPage.svelte';
   import {
+    isMemoListRoute,
+    memoUidFromPath,
+    pathForMemo,
+    pathForMemoEditor,
     pathForRoute,
     routeFromPath,
     safeReturnPath,
     type AppRoute,
+    type MemoListRoute,
     type ProtectedRoute,
+    type StaticRoute,
   } from './lib/routes';
 
   type AuthStatus = 'checking' | 'anonymous' | 'authenticated' | 'error';
 
-  let route = $state<AppRoute>(routeFromPath(window.location.pathname));
+  let pathname = $state(window.location.pathname);
+  let route = $derived(routeFromPath(pathname));
+  let memoEditing = $derived(route === 'memo-editor');
+  let memoUid = $derived(memoUidFromPath(pathname, memoEditing));
+  let memoSource = $state(readMemoSource());
+  let memoExit: { saved: boolean } | undefined;
   let authStatus = $state<AuthStatus>('checking');
   let session = $state<SessionInfo | null>(null);
   let authError = $state<string | null>(null);
@@ -42,20 +53,18 @@
   let sessionGeneration = 0;
   let sessionRefresh: { controller: AbortController; generation: number } | null = null;
 
+  const pageTitles: Record<Exclude<AppRoute, 'memo-editor'>, string> = {
+    login: 'Sign in',
+    home: 'Workspace',
+    notes: 'Memos',
+    memo: 'Memo',
+    library: 'Library',
+    tasks: 'Tasks',
+    settings: 'Settings',
+    archive: 'Archive',
+  };
   let pageTitle = $derived(
-    route === 'login'
-      ? 'Sign in · Locus Desk'
-      : route === 'home'
-        ? 'Workspace · Locus Desk'
-        : route === 'notes'
-          ? 'Memos · Locus Desk'
-          : route === 'library'
-            ? 'Library · Locus Desk'
-            : route === 'tasks'
-              ? 'Tasks · Locus Desk'
-              : route === 'settings'
-                ? 'Settings · Locus Desk'
-                : 'Archive · Locus Desk',
+    route === 'memo-editor' ? (memoUid ? 'Edit memo' : 'New memo') : pageTitles[route],
   );
 
   $effect(() => {
@@ -75,15 +84,20 @@
     setUnauthorizedHandler(handleUnauthorized);
     memoView = getMemoView(route);
     const handlePopState = () => {
-      const next = routeFromPath(window.location.pathname);
+      const nextPath = window.location.pathname;
+      const next = routeFromPath(nextPath);
       const view = getMemoView(next, route === next ? memoView : undefined);
-      const focusMain = authStatus === 'authenticated' && route !== next;
+      const fromEditor = memoEditing && next === memoSource;
+      if (fromEditor && view && !memoExit?.saved) view.resumeEditUid = memoUid;
+      focusComposerOnOpen = fromEditor && !memoUid;
+      const focusMain = authStatus === 'authenticated' && pathname !== nextPath;
       if (memoView !== view) saveMemoScroll();
       memoView = view;
+      memoSource = readMemoSource();
+      memoExit = undefined;
       focusSearchRequested = false;
-      focusComposerOnOpen = false;
-      route = next;
-      focusMainRequested = focusMain;
+      pathname = nextPath;
+      focusMainRequested = focusMain && !focusComposerOnOpen;
     };
     const handleFocus = () => {
       if (authStatus === 'authenticated') void refreshSession();
@@ -129,7 +143,7 @@
       session = current;
       authError = null;
       authStatus = 'authenticated';
-      if (route === 'login') navigate(routeFromPath(returnPath), true);
+      if (route === 'login') navigateToPath(returnPath, true);
     } catch (cause) {
       if (generation !== sessionGeneration) return;
       if (cause instanceof ApiClientError && cause.status === 401) {
@@ -174,7 +188,7 @@
     session = current;
     authError = null;
     authStatus = 'authenticated';
-    navigate(routeFromPath(returnPath), true);
+    navigateToPath(returnPath, true);
     return current;
   }
 
@@ -192,7 +206,7 @@
 
   function handleUnauthorized(): void {
     advanceSessionGeneration();
-    if (route !== 'login') returnPath = pathForRoute(route);
+    if (route !== 'login') returnPath = safeReturnPath(pathname);
     memoViews.clear();
     memoView = undefined;
     session = null;
@@ -208,7 +222,7 @@
   }
 
   function getMemoView(next: AppRoute, currentView?: MemoListView): MemoListView | undefined {
-    if (next !== 'home' && next !== 'notes' && next !== 'archive') return;
+    if (!isMemoListRoute(next)) return;
     let id: string | undefined = window.history.state?.[historyKey];
     if (!id || !memoViews.has(id)) {
       id = `${historyStart}-${++nextHistoryId}`;
@@ -226,24 +240,50 @@
     if (scroller) memoView.scrollTop = scroller.scrollTop;
   }
 
-  function navigate(next: AppRoute, replace = false): void {
+  function navigate(next: StaticRoute, replace = false): void {
+    navigateToPath(pathForRoute(next), replace);
+  }
+
+  function navigateToPath(path: string, replace: boolean, source?: MemoListRoute): void {
+    const next = routeFromPath(path);
     immersive = false;
     focusSearchRequested = false;
     focusComposerOnOpen = route === 'login' && (next === 'home' || next === 'notes');
-    const focusMain = authStatus === 'authenticated' && route !== next && !focusComposerOnOpen;
-    const path = pathForRoute(next);
+    const focusMain = authStatus === 'authenticated' && pathname !== path && !focusComposerOnOpen;
     if (window.location.pathname !== path) {
       saveMemoScroll();
       const keepMemoView = replace && route === 'home' && next === 'notes';
       if (replace) {
         window.history.replaceState(keepMemoView ? window.history.state : {}, '', path);
       } else {
-        window.history.pushState({}, '', path);
+        window.history.pushState(source ? { memoSource: source } : {}, '', path);
       }
       memoView = getMemoView(next);
     }
-    route = next;
+    memoSource = readMemoSource();
+    memoExit = undefined;
+    pathname = path;
     focusMainRequested = focusMain;
+  }
+
+  function readMemoSource(): MemoListRoute | undefined {
+    const source: unknown = window.history.state?.memoSource;
+    if (isMemoListRoute(source)) return source;
+  }
+
+  function openMemo(uid: string | undefined, editing = false): void {
+    if (!isMemoListRoute(route)) return;
+    const path = editing ? pathForMemoEditor(uid) : uid ? pathForMemo(uid) : undefined;
+    if (!path) return;
+    if (memoView) memoView.focusUid = uid;
+    navigateToPath(path, false, route);
+  }
+
+  function leaveMemo(fallback: MemoListRoute, saved = false): void {
+    if (memoExit) return;
+    memoExit = { saved };
+    if (memoSource) window.history.back();
+    else navigate(fallback, true);
   }
 
   function focusMemoSearch(): void {
@@ -261,7 +301,7 @@
   }
 </script>
 
-<svelte:head><title>{pageTitle}</title></svelte:head>
+<svelte:head><title>{pageTitle} · Locus Desk</title></svelte:head>
 <svelte:window onkeydown={handleGlobalKeydown} />
 
 {#if authStatus === 'checking'}
@@ -282,6 +322,24 @@
   </main>
 {:else if authStatus === 'anonymous' || !session}
   <LoginPage onLogin={handleLogin} />
+{:else if memoUid || memoEditing}
+  <main bind:this={mainContent} class="h-full overflow-y-auto" id="main-content" tabindex="-1">
+    {#await import('./lib/pages/MemoFocusPage.svelte')}
+      {@render openingPage()}
+    {:then { default: MemoFocusPage }}
+      {#key pathname}
+        <MemoFocusPage
+          uid={memoUid}
+          editing={memoEditing}
+          source={memoSource}
+          onBack={leaveMemo}
+          {session}
+        />
+      {/key}
+    {:catch}
+      {@render pageUnavailable()}
+    {/await}
+  </main>
 {:else}
   {#await import('./lib/components/AppShell.svelte')}
     {@render openingWorkspace()}
@@ -327,7 +385,7 @@
           {@render openingPage()}
         {:then { default: ArchivePage }}
           {#key memoView}
-            <ArchivePage listView={memoView} {session} />
+            <ArchivePage listView={memoView} onOpenMemo={openMemo} {session} />
           {/key}
         {:catch}
           {@render pageUnavailable()}
@@ -340,6 +398,7 @@
             <NotesPage
               listView={memoView}
               onOpenArchive={() => navigate('archive')}
+              onOpenMemo={openMemo}
               {focusComposerOnOpen}
               {focusSearchRequested}
               onSearchFocused={() => (focusSearchRequested = false)}

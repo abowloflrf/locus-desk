@@ -16,16 +16,25 @@ export async function renderHighlightedMarkdown(source: string): Promise<string>
     }
   });
   await Promise.all(jobs);
-  return renderMarkdown(source, highlights);
+  return renderMarkdown(source, { highlights });
 }
 
 const SAFE_LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
 
-export function renderMarkdown(source: string, highlights = new Map<string, string>()): string {
+export function renderMarkdown(
+  source: string,
+  {
+    highlights,
+    resolveRelativeUrls = false,
+  }: {
+    highlights?: Map<string, string>;
+    resolveRelativeUrls?: boolean;
+  } = {},
+): string {
   const markdown = new Marked({
     renderer: {
       code(token) {
-        const highlighted = highlights.get(`${token.lang ?? ''}\0${token.text}`) ?? null;
+        const highlighted = highlights?.get(`${token.lang ?? ''}\0${token.text}`) ?? null;
         const newline = token.text && !token.text.endsWith('\n') ? '\n' : '';
         const block =
           highlighted === null
@@ -101,6 +110,9 @@ export function renderMarkdown(source: string, highlights = new Map<string, stri
       continue;
     }
 
+    if (resolveRelativeUrls && !/^[?#]/.test(href.trim())) {
+      anchor.setAttribute('href', new URL(href, browserBaseUrl()).href);
+    }
     anchor.setAttribute('rel', 'noopener noreferrer');
     if (isExternalLink(href)) {
       anchor.setAttribute('target', '_blank');
@@ -116,6 +128,7 @@ export function renderMarkdown(source: string, highlights = new Map<string, stri
       continue;
     }
 
+    if (resolveRelativeUrls) image.setAttribute('src', new URL(src, browserBaseUrl()).href);
     image.setAttribute('loading', 'lazy');
     image.setAttribute('referrerpolicy', 'no-referrer');
   }

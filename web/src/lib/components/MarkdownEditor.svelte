@@ -9,6 +9,7 @@
   let {
     value = $bindable(),
     disabled = false,
+    expanded = false,
     id,
     label = 'Markdown editor',
     invalid = false,
@@ -18,6 +19,7 @@
   }: {
     value: string;
     disabled?: boolean;
+    expanded?: boolean;
     id: string;
     label?: string;
     invalid?: boolean;
@@ -135,7 +137,7 @@
         '&.cm-focused': { outline: 'none' },
         '.cm-scroller': {
           minHeight: '120px',
-          maxHeight: 'min(420px, 56vh)',
+          maxHeight: 'var(--memo-editor-max-height, min(420px, 56vh))',
           overflow: 'auto',
           fontFamily: 'var(--font-sans)',
           lineHeight: '24px',
@@ -184,6 +186,7 @@
       });
       const keyboardHandlers = EditorView.domEventHandlers({
         keydown(event) {
+          if (event.isComposing || event.keyCode === 229) return false;
           if (event.key === 'Escape') {
             event.preventDefault();
             onCancel();
@@ -255,7 +258,7 @@
   });
 </script>
 
-<div class="markdown-editor">
+<div class="markdown-editor" class:expanded>
   <div aria-busy={loading} bind:this={host} class:failed={Boolean(loadError)} class="editor-mount"
   ></div>
   {#if loadError}<p class="editor-load-error" role="alert">{loadError}</p>{/if}
@@ -271,6 +274,26 @@
 
   .editor-mount {
     min-height: 120px;
+  }
+
+  .expanded {
+    --memo-editor-max-height: none;
+    display: flex;
+    flex: 1;
+    outline-offset: 2px;
+  }
+
+  .expanded:has(:focus-visible) {
+    outline: 2px solid var(--ring);
+  }
+
+  .expanded .editor-mount {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .expanded :global(.cm-editor) {
+    height: 100%;
   }
 
   .editor-mount.failed {
