@@ -49,7 +49,7 @@
 
   let compact = $state(false);
   let mobile = $state(false);
-  let sidebarCollapsed = $state(false);
+  let sidebarCollapsed = $state(window.localStorage.getItem('locus:sidebar-collapsed') === 'true');
   let todoOpen = $state(false);
   let topbarHidden = $state(false);
   let topbarScrolled = $state(false);
@@ -59,7 +59,6 @@
   let scrollDelta = 0;
 
   onMount(() => {
-    sidebarCollapsed = window.localStorage.getItem('locus:sidebar-collapsed') === 'true';
     const compactMedia = window.matchMedia('(max-width: 1199px)');
     const mobileMedia = window.matchMedia('(max-width: 767px)');
     const updateCompact = () => {
@@ -157,6 +156,7 @@
   <Sidebar
     blocked={(compact && todoOpen) || immersive}
     collapsed={sidebarCollapsed}
+    {compact}
     {current}
     {mobile}
     {onLogout}
@@ -296,6 +296,7 @@
 
 <style>
   .app-shell {
+    --sidebar-rail-width: 64px;
     --mobile-navigation-content-height: 56px;
     --mobile-navigation-safe-space: max(8px, env(safe-area-inset-bottom));
 
@@ -307,7 +308,7 @@
   }
 
   .app-shell.sidebar-collapsed {
-    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-columns: var(--sidebar-rail-width) minmax(0, 1fr);
   }
 
   .skip-link {
@@ -467,10 +468,16 @@
     }
   }
 
+  @media (min-width: 1200px) and (prefers-reduced-motion: no-preference) {
+    .app-shell {
+      transition: grid-template-columns 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+  }
+
   @media (max-width: 1199px) {
     .app-shell,
     .app-shell.sidebar-collapsed {
-      grid-template-columns: 64px minmax(0, 1fr);
+      grid-template-columns: var(--sidebar-rail-width) minmax(0, 1fr);
     }
 
     .workspace-stage {
@@ -576,7 +583,6 @@
 
   @media (prefers-reduced-motion: reduce) {
     .skip-link,
-    .app-shell,
     .compact-topbar,
     .workspace-stage.has-workspace-layout .workspace-column,
     .workspace-stage.has-workspace-layout .todo-rail {

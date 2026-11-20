@@ -1,13 +1,14 @@
 <script lang="ts">
   import Maximize from '@lucide/svelte/icons/maximize';
+  import Plus from '@lucide/svelte/icons/plus';
   import { getLocale } from '$lib/locale';
 
-  import { onMount, tick, untrack } from 'svelte';
+  import { flushSync, onMount, tick, untrack } from 'svelte';
+  import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
   import * as Field from '$lib/components/ui/field';
   import * as InputGroup from '$lib/components/ui/input-group';
   import { Button } from '$lib/components/ui/button';
   import { Spinner } from '$lib/components/ui/spinner';
-  import { cn } from '$lib/utils';
 
   import type { Note } from '../api/types';
   import { getMemoDrafts, newMemoDraftKey } from '../memo-drafts';
@@ -32,14 +33,21 @@
   let submitting = $state(false);
   const busy = $derived(submitting || drafts?.isSaving(newMemoDraftKey) === true);
   let error = $state<string | null>(null);
-  let showActions = $derived(Boolean(content) || busy || Boolean(error));
+  let engaged = $state(false);
+  let menuOpen = $state(false);
+  let focusingOnOpen = false;
+  let menuDismissedOutside = false;
+  const showActions = $derived(engaged || menuOpen || Boolean(content) || busy || Boolean(error));
+  let inputGroup = $state<HTMLDivElement | null>(null);
   let textarea = $state<HTMLTextAreaElement | null>(null);
 
   onMount(() => {
     void tick().then(() => {
       resizeTextarea();
       if (focusOnOpen && document.activeElement === document.body) {
+        focusingOnOpen = true;
         textarea?.focus({ preventScroll: true });
+        focusingOnOpen = false;
       }
       const snapshot = editor?.read();
       if (textarea && snapshot?.doc === textarea.value) {
@@ -106,10 +114,27 @@
 
   function handleKeydown(event: KeyboardEvent): void {
     if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Tab' && !event.shiftKey && onFocusEdit && !showActions) {
+      flushSync(() => (engaged = true));
+    }
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
       event.preventDefault();
       void submit();
     }
+  }
+
+  function handleFocusOut(event: FocusEvent): void {
+    const next = event.relatedTarget;
+    if (!menuOpen && !(next instanceof Node && inputGroup?.contains(next))) engaged = false;
+  }
+
+  async function handleMenuClose(event: Event): Promise<void> {
+    if (menuDismissedOutside) {
+      menuDismissedOutside = false;
+      event.preventDefault();
+    }
+    await tick();
+    if (!menuOpen && inputGroup && !inputGroup.contains(document.activeElement)) engaged = false;
   }
 
   function resizeTextarea(): void {
@@ -123,52 +148,132 @@
   <h2 class="sr-only" id="composer-title">{$t('Create a memo')}</h2>
   <Field.Field data-invalid={Boolean(error)}>
     <Field.Label class="sr-only" for="note-composer-input">{$t('Memo content')}</Field.Label>
-    <InputGroup.Root variant="quiet">
+    <InputGroup.Root
+      bind:ref={inputGroup}
+      onfocusin={() => {
+        if (!focusingOnOpen) engaged = true;
+      }}
+      onfocusout={handleFocusOut}
+      variant="quiet"
+    >
       <InputGroup.Textarea
         aria-describedby={error ? 'composer-error' : undefined}
         aria-invalid={error ? 'true' : undefined}
         bind:ref={textarea}
-        class="min-h-16 max-h-[280px] transition-[height] duration-150"
+        class="min-h-16 max-h-[280px] flex-none transition-[height] duration-150"
         bind:value={() => content, updateContent}
         disabled={busy}
         id="note-composer-input"
-        oninput={resizeTextarea}
+        onclick={() => (engaged = true)}
+        oninput={() => {
+          engaged = true;
+          resizeTextarea();
+        }}
         onkeydown={handleKeydown}
         placeholder={$t('Write a quick memo…')}
         rows={2}
       />
-      <InputGroup.Addon align="block-end" class={cn(!showActions && !onFocusEdit && 'hidden')}>
-        {#if onFocusEdit}
-          <Button
-            aria-label={$t('Focus edit new memo')}
-            class="min-h-11 md:min-h-0 pointer-coarse:min-h-11"
-            disabled={busy}
-            href={newMemoPath}
-            onclick={(event) => {
-              if (busy || !isPlainLinkClick(event)) return;
-              event.preventDefault();
-              rememberSelection();
-              onFocusEdit?.();
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            <Maximize data-icon="inline-start" aria-hidden="true" />
-            {$t('Focus edit')}
-          </Button>
-        {/if}
-        <InputGroup.Button
-          class={cn('composer-submit ml-auto', !showActions && 'hidden')}
-          disabled={busy || !content.trim()}
-          onclick={() => void submit()}
-          size="sm"
-          variant="default"
-        >
-          {#if busy}<Spinner data-icon="inline-start" />{/if}
-          {busy ? $t('Saving…') : $t('Save')}
-        </InputGroup.Button>
+      <InputGroup.Addon
+        align="block-end"
+        class="composer-actions"
+        inert={showActions ? undefined : true}
+      >
+        <div class="min-h-0">
+          <div class="flex items-center gap-2 px-2.5 pt-1.5 pb-2">
+            {#if onFocusEdit}
+              <DropdownMenu.Root bind:open={menuOpen}>
+                <DropdownMenu.Trigger disabled={busy}>
+                  {#snippet child({ props })}
+                    <Button
+                      {...props}
+                      aria-label={$t('Memo composer actions')}
+                      class="min-h-11 min-w-11 md:min-h-0 md:min-w-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                      size="icon-sm"
+                      variant="ghost"
+                    >
+                      <Plus aria-hidden="true" />
+                    </Button>
+                  {/snippet}
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content
+                  class="w-40"
+                  preventScroll={false}
+                  onInteractOutside={() => (menuDismissedOutside = true)}
+                  onCloseAutoFocus={(event) => void handleMenuClose(event)}
+                >
+                  <DropdownMenu.Group>
+                    <DropdownMenu.Item
+                      class="min-h-11 md:min-h-0 pointer-coarse:min-h-11"
+                      onclick={(event) => {
+                        if (busy || !isPlainLinkClick(event)) return;
+                        event.preventDefault();
+                        rememberSelection();
+                        onFocusEdit?.();
+                      }}
+                    >
+                      {#snippet child({ props })}
+                        <a {...props} href={newMemoPath}>
+                          <Maximize aria-hidden="true" />
+                          {$t('Edit full screen')}
+                        </a>
+                      {/snippet}
+                    </DropdownMenu.Item>
+                  </DropdownMenu.Group>
+                </DropdownMenu.Content>
+              </DropdownMenu.Root>
+            {/if}
+            <InputGroup.Button
+              class="composer-submit ml-auto"
+              disabled={busy || !content.trim()}
+              onclick={() => void submit()}
+              size="sm"
+              variant="default"
+            >
+              {#if busy}<Spinner data-icon="inline-start" />{/if}
+              {busy ? $t('Saving…') : $t('Save')}
+            </InputGroup.Button>
+          </div>
+        </div>
       </InputGroup.Addon>
     </InputGroup.Root>
     {#if error}<Field.Error id="composer-error">{error}</Field.Error>{/if}
   </Field.Field>
 </section>
+
+<style>
+  .note-composer :global(.composer-actions) {
+    display: grid;
+    grid-template-rows: 1fr;
+    min-block-size: 0;
+    overflow: clip;
+    padding: 0;
+    opacity: 1;
+    transition:
+      grid-template-rows 180ms ease,
+      opacity 180ms ease;
+  }
+
+  .note-composer :global(.composer-actions[inert]) {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+
+  @supports (interpolate-size: allow-keywords) {
+    .note-composer :global(.composer-actions) {
+      block-size: auto;
+      interpolate-size: allow-keywords;
+      transition-property: block-size, opacity;
+    }
+
+    .note-composer :global(.composer-actions[inert]) {
+      block-size: 0;
+      grid-template-rows: 1fr;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .note-composer :global(.composer-actions) {
+      transition: none;
+    }
+  }
+</style>

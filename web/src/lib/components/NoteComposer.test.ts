@@ -25,6 +25,7 @@ describe('note composer submission', () => {
       expect(textarea.rows).toBe(2);
       textarea.value = 'Keep this draft';
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
       const save = target.querySelector<HTMLButtonElement>('.composer-submit')!;
       await vi.waitFor(() => expect(save.disabled).toBe(false));
       save.click();
@@ -54,6 +55,7 @@ describe('note composer submission', () => {
       const submittedDraft = '    Submitted draft  \n';
       textarea.value = submittedDraft;
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
       const submitButton = target.querySelector<HTMLButtonElement>('.composer-submit')!;
       expect(target.querySelector('#composer-hint')).toBeNull();
       expect(submitButton.closest('[data-slot="input-group"]')).not.toBeNull();

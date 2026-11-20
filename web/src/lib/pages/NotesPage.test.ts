@@ -1,4 +1,4 @@
-import { mount, unmount } from 'svelte';
+import { mount, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createNote, deleteNote, listNotes, listTags, updateNote } from '../api/notes';
@@ -81,6 +81,7 @@ describe('NotesPage request ordering', () => {
       const composer = target.querySelector<HTMLTextAreaElement>('#note-composer-input')!;
       composer.value = saved.content;
       composer.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
       const save = target.querySelector<HTMLButtonElement>('.composer-submit')!;
       await vi.waitFor(() => expect(save.disabled).toBe(false));
       save.click();
@@ -190,6 +191,7 @@ describe('NotesPage request ordering', () => {
       const textarea = target.querySelector<HTMLTextAreaElement>('#note-composer-input')!;
       textarea.value = 'Created #new';
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
       const submit = target.querySelector<HTMLButtonElement>('.composer-submit')!;
       await vi.waitFor(() => expect(submit.disabled).toBe(false));
       submit.click();

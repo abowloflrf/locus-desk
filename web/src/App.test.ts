@@ -517,17 +517,16 @@ describe('Memo focus editing', () => {
 
     const { component, target } = mountApp();
     const compose = () => target.querySelector<HTMLTextAreaElement>('#note-composer-input');
-    const focusEdit = () =>
-      target.querySelector<HTMLAnchorElement>('a[href="/notes/new"]')!.click();
     const drafted = 'Started on the timeline';
     const submitted = '# Written in focus\n\n  Keep this line.\n';
     try {
-      await vi.waitFor(() => expect(compose()).not.toBeNull());
+      await vi.waitFor(() => expect(document.activeElement).toBe(compose()));
+      expect(target.querySelector('.composer-actions')?.hasAttribute('inert')).toBe(true);
       compose()!.value = drafted;
       compose()!.dispatchEvent(new Event('input', { bubbles: true }));
       await tick();
       compose()!.setSelectionRange(2, 7, 'backward');
-      focusEdit();
+      await openComposerFocusEdit(target);
 
       const editor = await getMemoEditor(target);
       expect(window.location.pathname).toBe('/notes/new');
@@ -557,7 +556,7 @@ describe('Memo focus editing', () => {
         expect(compose()?.selectionStart).toBe(5);
         expect(compose()?.selectionEnd).toBe(9);
       });
-      focusEdit();
+      await openComposerFocusEdit(target);
       const resumed = await getMemoEditor(target);
       expect(resumed.state.doc.toString()).toBe(submitted);
       expect(resumed.state.selection.main).toMatchObject({ anchor: 5, head: 9 });
@@ -731,12 +730,16 @@ describe('Memo focus editing', () => {
     vi.mocked(createNote).mockReturnValue(pending.promise);
     const { component, target } = mountApp();
     try {
-      const focusEdit = await vi.waitFor(() => {
-        const link = target.querySelector<HTMLAnchorElement>('a[href="/notes/new"]');
-        expect(link).not.toBeNull();
-        return link!;
+      const input = await vi.waitFor(() => {
+        const textarea = target.querySelector<HTMLTextAreaElement>('#note-composer-input');
+        expect(document.activeElement).toBe(textarea);
+        return textarea!;
       });
-      focusEdit.click();
+      input.click();
+      await tick();
+      expect(target.querySelector('.composer-actions')?.hasAttribute('inert')).toBe(false);
+      expect(target.querySelector<HTMLButtonElement>('.composer-submit')?.disabled).toBe(true);
+      await openComposerFocusEdit(target);
       const editor = await getMemoEditor(target);
       replaceMemoContent(editor, 'Saving in the background');
       await tick();
@@ -770,6 +773,18 @@ describe('Memo focus editing', () => {
     }
   });
 });
+
+async function openComposerFocusEdit(root: HTMLElement): Promise<void> {
+  root
+    .querySelector<HTMLButtonElement>('[aria-label="Memo composer actions"]')!
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  const item = await vi.waitFor(() => {
+    const link = document.querySelector<HTMLAnchorElement>('a[role="menuitem"][href="/notes/new"]');
+    expect(link?.textContent).toContain('Edit full screen');
+    return link!;
+  });
+  item.click();
+}
 
 async function getMemoEditor(root: HTMLElement): Promise<EditorView> {
   return vi.waitFor(() => {

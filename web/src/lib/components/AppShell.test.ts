@@ -239,6 +239,54 @@ describe('AppShell modal boundaries', () => {
     }
   });
 
+  it('keeps the sidebar toggle focused and persists both desktop states', async () => {
+    vi.mocked(window.matchMedia).mockImplementation(
+      (query) =>
+        ({
+          addEventListener: vi.fn(),
+          matches: false,
+          media: query,
+          removeEventListener: vi.fn(),
+        }) as unknown as MediaQueryList,
+    );
+    localStorage.setItem('locus:sidebar-collapsed', 'true');
+    const target = document.createElement('div');
+    document.body.append(target);
+    const children = createRawSnippet(() => ({ render: () => '<h1>Memos</h1>' }));
+    const component = mount(AppShell, {
+      props: {
+        children,
+        current: 'notes',
+        onDismissNotice: vi.fn(),
+        onLogout: vi.fn(),
+        onNavigate: vi.fn(),
+        session,
+      },
+      target,
+    });
+
+    try {
+      await tick();
+      const toggle = target.querySelector<HTMLButtonElement>('.sidebar-toggle')!;
+      const navigation = target.querySelector<HTMLElement>('#sidebar-navigation')!;
+      expect(toggle.getAttribute('aria-controls')).toBe(navigation.id);
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      toggle.focus();
+
+      for (const expanded of [true, false]) {
+        toggle.click();
+        await tick();
+        expect(target.querySelector('.sidebar-toggle')).toBe(toggle);
+        expect(document.activeElement).toBe(toggle);
+        expect(toggle.getAttribute('aria-expanded')).toBe(String(expanded));
+        expect(localStorage.getItem('locus:sidebar-collapsed')).toBe(String(!expanded));
+      }
+    } finally {
+      localStorage.removeItem('locus:sidebar-collapsed');
+      await unmount(component);
+    }
+  });
+
   it('adds the mobile top bar divider while scrolled and retains scroll direction behavior', async () => {
     const target = document.createElement('div');
     document.body.append(target);

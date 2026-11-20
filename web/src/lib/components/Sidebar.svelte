@@ -30,6 +30,7 @@
     todoOpen,
     blocked = false,
     collapsed = false,
+    compact = false,
     mobile = false,
   }: {
     current: ProtectedRoute;
@@ -41,6 +42,7 @@
     todoOpen: boolean;
     blocked?: boolean;
     collapsed?: boolean;
+    compact?: boolean;
     mobile?: boolean;
   } = $props();
 
@@ -77,16 +79,8 @@
   inert={blocked}
 >
   <div class="sidebar-header">
-    <a
-      aria-label={$t('Locus Desk home')}
-      class="brand"
-      href="/"
-      onclick={(event) => openRoute(event, 'home')}
-    >
-      <span class="brand-mark" aria-hidden="true">L</span>
-      <span class="brand-name">Locus Desk</span>
-    </a>
     <Button
+      aria-controls="sidebar-navigation"
       aria-expanded={!collapsed}
       aria-label={collapsed ? $t('Expand navigation') : $t('Collapse navigation')}
       class="sidebar-toggle"
@@ -95,8 +89,20 @@
       title={collapsed ? $t('Expand navigation') : $t('Collapse navigation')}
       variant="ghost"
     >
-      {#if collapsed}<PanelLeftOpen />{:else}<PanelLeftClose />{/if}
+      {#if collapsed}<PanelLeftOpen aria-hidden="true" />{:else}<PanelLeftClose
+          aria-hidden="true"
+        />{/if}
     </Button>
+    <a
+      aria-label={$t('Locus Desk home')}
+      class="brand"
+      href="/"
+      inert={collapsed && !compact ? true : undefined}
+      onclick={(event) => openRoute(event, 'home')}
+    >
+      <span class="brand-mark" aria-hidden="true">L</span>
+      <span class="brand-name">Locus Desk</span>
+    </a>
   </div>
 
   <Button
@@ -111,12 +117,13 @@
     <Kbd.Root class="sidebar-search-kbd ml-auto max-[1199px]:hidden">⌘K</Kbd.Root>
   </Button>
 
-  <nav class="primary-nav">
+  <nav id="sidebar-navigation" class="primary-nav">
     {#each primaryItems as item}
       {#if mobile ? item.route !== 'home' && item.route !== 'archive' : item.route !== 'settings'}
         {@const NavIcon = item.icon}
         <a
           aria-current={current === item.route ? 'page' : undefined}
+          aria-label={$t(routeLabel[item.route])}
           class:active={current === item.route}
           class="nav-item"
           href={item.route === 'home' ? '/' : `/${item.route}`}
@@ -124,7 +131,7 @@
           title={$t(routeLabel[item.route])}
         >
           <NavIcon aria-hidden="true" />
-          <span>{$t(routeLabel[item.route])}</span>
+          <span aria-hidden="true">{$t(routeLabel[item.route])}</span>
         </a>
       {/if}
     {/each}
@@ -159,7 +166,7 @@
         title={$t('Sign out')}
         variant="ghost"
       >
-        <LogOut />
+        <LogOut aria-hidden="true" />
       </Button>
     </div>
   </div>
@@ -167,6 +174,9 @@
 
 <style>
   .sidebar {
+    --sidebar-padding: 12px;
+    --sidebar-icon-column: calc(var(--sidebar-rail-width, 64px) - 2 * var(--sidebar-padding));
+
     position: sticky;
     top: 0;
     z-index: 20;
@@ -175,7 +185,8 @@
     height: 100vh;
     height: 100dvh;
     flex-direction: column;
-    padding: 12px;
+    padding: var(--sidebar-padding);
+    overflow-x: hidden;
     overflow-y: auto;
     background: var(--sidebar);
     border-right: 0;
@@ -200,16 +211,9 @@
 
   .sidebar-header {
     display: flex;
-    gap: 4px;
-    min-height: 36px;
+    min-height: 40px;
     align-items: center;
-    justify-content: space-between;
-    padding-left: 8px;
     margin-bottom: 16px;
-  }
-
-  .sidebar :global(.sidebar-toggle) {
-    flex: none;
   }
 
   .brand-mark {
@@ -318,47 +322,12 @@
   }
 
   .sidebar-user small {
+    overflow: hidden;
     color: var(--muted-foreground);
     font-size: 11px;
+    text-overflow: ellipsis;
     text-transform: capitalize;
-  }
-
-  .sidebar.collapsed {
-    padding: 12px 10px;
-  }
-
-  .sidebar.collapsed .sidebar-header {
-    flex-direction: column;
-    gap: 4px;
-    padding-left: 0;
-    margin-bottom: 12px;
-  }
-
-  .sidebar.collapsed .brand {
-    justify-content: center;
-    padding: 0;
-  }
-
-  .sidebar.collapsed .brand-name,
-  .sidebar.collapsed .nav-item > span,
-  .sidebar.collapsed .sidebar-user,
-  .sidebar.collapsed :global(.sidebar-search-label),
-  .sidebar.collapsed :global(.sidebar-search-kbd) {
-    display: none;
-  }
-
-  .sidebar.collapsed .nav-item,
-  .sidebar.collapsed > :global(button) {
-    justify-content: center;
-    padding-inline: 0;
-  }
-
-  .sidebar.collapsed .sidebar-footer {
-    justify-content: center;
-  }
-
-  .sidebar.collapsed .sidebar-account-actions {
-    flex-direction: column;
+    white-space: nowrap;
   }
 
   .user-avatar {
@@ -374,6 +343,75 @@
     place-items: center;
   }
 
+  @media (min-width: 1200px) {
+    .sidebar-header,
+    .sidebar-footer {
+      display: grid;
+      grid-template-columns: var(--sidebar-icon-column) minmax(0, 1fr);
+    }
+
+    .sidebar-header {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      min-height: 44px;
+      background: var(--sidebar);
+    }
+
+    .sidebar-header :global(.sidebar-toggle) {
+      justify-self: center;
+    }
+
+    .sidebar-header .brand,
+    .sidebar-user {
+      min-width: 0;
+      padding-inline-start: 8px;
+    }
+
+    .nav-item,
+    .sidebar :global(.sidebar-search) {
+      padding-inline: calc((var(--sidebar-icon-column) - 16px) / 2);
+    }
+
+    .sidebar-account-actions {
+      grid-area: 1 / 1;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .sidebar-user {
+      grid-area: 1 / 2;
+    }
+
+    .nav-item > span,
+    .sidebar :global(.sidebar-search-label),
+    .sidebar :global(.sidebar-search-kbd) {
+      flex: none;
+      white-space: nowrap;
+    }
+
+    .sidebar.collapsed .brand,
+    .sidebar.collapsed .nav-item > span,
+    .sidebar.collapsed .sidebar-user,
+    .sidebar.collapsed :global(.sidebar-search-label),
+    .sidebar.collapsed :global(.sidebar-search-kbd) {
+      opacity: 0;
+      transform: translateX(-4px);
+    }
+  }
+
+  @media (min-width: 1200px) and (prefers-reduced-motion: no-preference) {
+    .brand,
+    .nav-item > span,
+    .sidebar-user,
+    .sidebar :global(.sidebar-search-label),
+    .sidebar :global(.sidebar-search-kbd) {
+      transition:
+        opacity 150ms ease,
+        transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+  }
+
   @media (max-width: 1199px) {
     .sidebar {
       padding: 12px 10px;
@@ -386,7 +424,6 @@
     }
 
     .sidebar-header {
-      padding-left: 0;
       margin-bottom: 16px;
       justify-content: center;
     }
@@ -423,7 +460,6 @@
   }
 
   @media (max-width: 767px) {
-    .sidebar.collapsed,
     .sidebar {
       position: fixed;
       top: auto;
