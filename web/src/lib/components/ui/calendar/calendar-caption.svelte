@@ -72,5 +72,7 @@
   {/if}
   {@render YearSelect()}
 {:else}
-  {formatMonth(month)} {formatYear(month)}
+  {locale === 'zh-CN'
+    ? `${formatYear(month)}${formatMonth(month)}`
+    : `${formatMonth(month)} ${formatYear(month)}`}
 {/if}

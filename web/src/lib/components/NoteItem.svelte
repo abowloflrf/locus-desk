@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import Archive from '@lucide/svelte/icons/archive';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import Pencil from '@lucide/svelte/icons/pencil';
@@ -7,7 +9,6 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { tick } from 'svelte';
 
-  import { errorMessage } from '../api/client';
   import type { Note } from '../api/types';
   import { getMemoDrafts } from '../memo-drafts';
   import { formatNoteTimestamp } from '../utils/date';
@@ -19,6 +20,8 @@
   import * as Dialog from './ui/dialog';
   import * as DropdownMenu from './ui/dropdown-menu';
   import { Spinner } from './ui/spinner';
+
+  const { language, t } = getLocale();
 
   let {
     note,
@@ -123,7 +126,7 @@
     const uid = note.uid;
     const submittedDraft = draft;
     if (!submittedDraft.trim()) {
-      editError = 'A memo cannot be empty.';
+      editError = $t('A memo cannot be empty.');
       return;
     }
 
@@ -133,7 +136,7 @@
       if (drafts?.read(uid) === submittedDraft) drafts.write(uid, null);
       await closeEditor();
     } catch (cause) {
-      editError = errorMessage(cause, 'Unable to save the memo.');
+      editError = $t.error(cause, 'Unable to save the memo.');
     }
   }
 
@@ -165,7 +168,8 @@
   tabindex="-1"
 >
   <div class="note-meta">
-    <time datetime={note.createdAt}>{formatNoteTimestamp(note.createdAt, timeZone)}</time>
+    <time datetime={note.createdAt}>{formatNoteTimestamp(note.createdAt, timeZone, $language)}</time
+    >
   </div>
   <div class="note-body">
     {#if editing}
@@ -173,7 +177,7 @@
         <MarkdownEditor
           disabled={busy}
           id={`edit-note-${note.uid}`}
-          label="Edit memo"
+          label={$t('Edit memo')}
           invalid={Boolean(editError)}
           describedBy={editError ? `edit-note-error-${note.uid}` : undefined}
           onCancel={cancelEdit}
@@ -184,10 +188,10 @@
           <Field.Error class="mt-2" id={`edit-note-error-${note.uid}`}>{editError}</Field.Error>
         {/if}
         <div class="inline-form-actions">
-          <Button disabled={busy} onclick={cancelEdit} variant="secondary">Cancel</Button>
+          <Button disabled={busy} onclick={cancelEdit} variant="secondary">{$t('Cancel')}</Button>
           <Button disabled={busy || !draft.trim()} onclick={() => void save()}>
             {#if busy}<Spinner data-icon="inline-start" />{/if}
-            {busy ? 'Saving…' : 'Save'}
+            {busy ? $t('Saving…') : $t('Save')}
           </Button>
         </div>
       </div>
@@ -211,15 +215,15 @@
             variant="ghost"
             size="sm"
             aria-haspopup="dialog"
-            onclick={() => (readerOpen = true)}>More</Button
+            onclick={() => (readerOpen = true)}>{$t('More')}</Button
           >
         </div>
       {/if}
       {#if note.tags.length > 0}
-        <div aria-label="Tags" class="note-tags">
+        <div aria-label={$t('Tags')} class="note-tags">
           {#each note.tags as tag}
             <Button
-              aria-label={`Filter by tag ${tag}`}
+              aria-label={$t('Filter by tag {tag}', { tag })}
               class="tag-chip pointer-coarse:min-w-11 px-0"
               disabled={!onTag}
               onclick={() => onTag?.(tag)}
@@ -233,19 +237,19 @@
       {/if}
       {#if savedDraft !== null}
         <Button class="mt-2" disabled={busy} onclick={beginEdit} size="sm" variant="secondary">
-          Resume draft
+          {$t('Resume draft')}
         </Button>
       {/if}
     {/if}
   </div>
   {#if !editing}
-    <div aria-label="Memo actions" class="note-actions list-action-group">
+    <div aria-label={$t('Memo actions')} class="note-actions list-action-group">
       <DropdownMenu.Root onOpenChange={(open) => (actionsOpen = open)} open={actionsOpen}>
         <DropdownMenu.Trigger disabled={busy}>
           {#snippet child({ props })}
             <Button
               {...props}
-              aria-label="More memo actions"
+              aria-label={$t('More memo actions')}
               bind:ref={moreButton}
               size="icon-sm"
               variant="ghost"
@@ -259,51 +263,51 @@
             <DropdownMenu.Group>
               {#if mode === 'active'}
                 <DropdownMenu.Item
-                  aria-label={note.pinned ? 'Unpin memo' : 'Pin memo'}
+                  aria-label={note.pinned ? $t('Unpin memo') : $t('Pin memo')}
                   disabled={busy}
                   onclick={() => void handlePin()}
                 >
                   <Pin />
-                  {note.pinned ? 'Unpin' : 'Pin'}
+                  {note.pinned ? $t('Unpin') : $t('Pin')}
                 </DropdownMenu.Item>
               {/if}
               <DropdownMenu.Item
-                aria-label="Edit memo"
+                aria-label={$t('Edit memo')}
                 disabled={busy}
                 onclick={() => void beginEdit()}
               >
                 <Pencil />
-                Edit
+                {$t('Edit')}
               </DropdownMenu.Item>
               {#if mode === 'active'}
                 <DropdownMenu.Item
-                  aria-label="Archive memo"
+                  aria-label={$t('Archive memo')}
                   disabled={busy}
                   onclick={() => void handleArchive()}
                 >
                   <Archive />
-                  Archive
+                  {$t('Archive')}
                 </DropdownMenu.Item>
               {:else}
                 <DropdownMenu.Item
-                  aria-label="Restore memo"
+                  aria-label={$t('Restore memo')}
                   disabled={busy}
                   onclick={() => void handleRestore()}
                 >
                   <RotateCcw />
-                  Restore
+                  {$t('Restore')}
                 </DropdownMenu.Item>
               {/if}
             </DropdownMenu.Group>
             <DropdownMenu.Separator />
             <DropdownMenu.Item
-              aria-label="Delete memo"
+              aria-label={$t('Delete memo')}
               disabled={busy}
               onclick={handleDelete}
               variant="destructive"
             >
               <Trash2 />
-              Delete
+              {$t('Delete')}
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         {/if}
@@ -325,15 +329,17 @@
     }}
   >
     <Dialog.Header class="shrink-0 pr-8 text-left">
-      <Dialog.Title class="sr-only">Memo</Dialog.Title>
-      <Dialog.Description>{formatNoteTimestamp(note.createdAt, timeZone)}</Dialog.Description>
+      <Dialog.Title class="sr-only">{$t('Memo')}</Dialog.Title>
+      <Dialog.Description
+        >{formatNoteTimestamp(note.createdAt, timeZone, $language)}</Dialog.Description
+      >
     </Dialog.Header>
     <div
       class="memo-reader min-h-0 overflow-y-auto overscroll-contain pr-2"
       bind:this={readerContent}
       tabindex="-1"
       role="region"
-      aria-label="Full memo content"
+      aria-label={$t('Full memo content')}
     >
       <MarkdownContent content={note.content} />
     </div>

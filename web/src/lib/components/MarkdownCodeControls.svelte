@@ -1,8 +1,12 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import Check from '@lucide/svelte/icons/check';
   import Copy from '@lucide/svelte/icons/copy';
   import { onDestroy } from 'svelte';
   import { Button } from './ui/button';
+
+  const { t } = getLocale();
 
   let { code, language, index }: { code: HTMLElement; language: string; index: number } = $props();
   const targetId = $props.id();
@@ -44,7 +48,7 @@
     if (attempt !== copyAttempt) return;
     clearTimeout(resetTimer);
     result = copied ? 'success' : 'error';
-    const message = copied ? 'Copied' : 'Copy failed';
+    const message = copied ? $t('Copied') : $t('Copy failed');
     // VoiceOver skips successive identical messages in the same live region.
     status = lastStatus = message === lastStatus ? `${message}\u00a0` : message;
     resetTimer = setTimeout(() => {
@@ -79,8 +83,8 @@
   <Button
     variant="ghost"
     size="icon-sm"
-    aria-label={`Copy code block ${index + 1}`}
-    title="Copy code"
+    aria-label={$t('Copy code block {index}', { index: index + 1 })}
+    title={$t('Copy code')}
     command="--copy"
     commandfor={targetId}
     onclick={supportsCommands ? undefined : copy}

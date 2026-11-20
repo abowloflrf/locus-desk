@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import FileText from '@lucide/svelte/icons/file-text';
   import Flag from '@lucide/svelte/icons/flag';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { tick } from 'svelte';
   import type { Task, UpdateTaskRequest } from '../api/types';
-  import { errorMessage } from '../api/client';
   import { targetDateLabel } from '../utils/task-date';
   import TaskProperties from './TaskProperties.svelte';
   import { Button } from './ui/button';
@@ -14,6 +15,8 @@
   import * as Popover from './ui/popover';
   import { Textarea } from './ui/textarea';
   import { Spinner } from './ui/spinner';
+
+  const { language, t } = getLocale();
 
   let {
     task,
@@ -47,7 +50,7 @@
   let detailsError = $state<string | null>(null);
   let detailsSaving = $state(false);
   let detailsButton = $state<HTMLButtonElement | null>(null);
-  let dateLabel = $derived(targetDateLabel(task.dueDate, today));
+  let dateLabel = $derived(targetDateLabel(task.dueDate, today, $language));
   let enteringEdit = false;
   let wasPopoverOpen = false;
 
@@ -95,7 +98,7 @@
     if (!editing || titleSaving) return;
     const nextTitle = title.trim();
     if (!nextTitle) {
-      titleError = 'Enter a task title.';
+      titleError = $t('Enter a task title.');
       return;
     }
     titleError = null;
@@ -107,7 +110,7 @@
       await tick();
       if (shouldRestore) titleButton?.focus();
     } catch (cause) {
-      titleError = errorMessage(cause, 'Unable to save the title.');
+      titleError = $t.error(cause, 'Unable to save the title.');
     } finally {
       titleSaving = false;
     }
@@ -146,7 +149,7 @@
       descriptionBase = description;
       detailsOpen = false;
     } catch (cause) {
-      detailsError = errorMessage(cause, 'Unable to save the details.');
+      detailsError = $t.error(cause, 'Unable to save the details.');
     } finally {
       detailsSaving = false;
     }
@@ -167,7 +170,9 @@
   <div class="task-check">
     <Checkbox
       class="size-5"
-      aria-label={task.status === 'DONE' ? `Restore ${task.title}` : `Complete ${task.title}`}
+      aria-label={task.status === 'DONE'
+        ? $t('Restore {title}', { title: task.title })
+        : $t('Complete {title}', { title: task.title })}
       checked={task.status === 'DONE'}
       disabled={busy || editing}
       onclick={() => void onToggle(task)}
@@ -176,7 +181,7 @@
   <div class="task-copy">
     {#if editing}
       <Field.Field class="gap-1" data-invalid={Boolean(titleError)}>
-        <Field.Label class="sr-only" for={`task-title-${task.uid}`}>Task title</Field.Label>
+        <Field.Label class="sr-only" for={`task-title-${task.uid}`}>{$t('Task title')}</Field.Label>
         <Input
           variant="task-title"
           bind:ref={titleInput}
@@ -196,7 +201,7 @@
       <button
         bind:this={titleButton}
         class="task-title-button"
-        aria-label={`Edit ${task.title}`}
+        aria-label={$t('Edit {title}', { title: task.title })}
         title={task.title}
         disabled={busy}
         onclick={beginEdit}>{task.title}</button
@@ -204,8 +209,11 @@
     {/if}
   </div>
   {#if task.priority === 1 && task.status === 'TODO'}
-    <span class="task-priority" role="img" aria-label="High priority" title="High priority"
-      ><Flag /></span
+    <span
+      class="task-priority"
+      role="img"
+      aria-label={$t('High priority')}
+      title={$t('High priority')}><Flag /></span
     >
   {/if}
   <div class="task-metadata">
@@ -215,8 +223,8 @@
           <Button
             {...props}
             bind:ref={detailsButton}
-            aria-label={`Details for ${task.title}`}
-            title={task.description ? 'View task details' : 'Add details'}
+            aria-label={$t('Details for {title}', { title: task.title })}
+            title={task.description ? $t('View task details') : $t('Add details')}
             disabled={busy}
             variant="ghost"
             size="icon-sm"
@@ -237,7 +245,7 @@
         <form onsubmit={saveDetails}>
           <Field.FieldGroup class="gap-4">
             <Field.Field data-invalid={Boolean(detailsError)}>
-              <Field.Label for={`task-details-${task.uid}`}>Details</Field.Label>
+              <Field.Label for={`task-details-${task.uid}`}>{$t('Details')}</Field.Label>
               <Textarea
                 id={`task-details-${task.uid}`}
                 bind:value={description}
@@ -256,7 +264,7 @@
                     void saveDetails();
                   }
                 }}
-                placeholder="Add a note…"
+                placeholder={$t('Add a note…')}
               />
               {#if detailsError}<Field.Error id={`task-details-error-${task.uid}`}
                   >{detailsError}</Field.Error
@@ -264,8 +272,8 @@
             </Field.Field>
             <div class="details-actions">
               <Button
-                aria-label={`Delete ${task.title}`}
-                title="Delete task"
+                aria-label={$t('Delete {title}', { title: task.title })}
+                title={$t('Delete task')}
                 disabled={busy}
                 variant="ghost"
                 size="icon-sm"
@@ -279,10 +287,10 @@
                     description = task.description;
                     descriptionBase = description;
                     detailsOpen = false;
-                  }}>Cancel</Button
+                  }}>{$t('Cancel')}</Button
                 >
                 <Button type="submit" disabled={busy || detailsSaving}
-                  >{#if detailsSaving}<Spinner data-icon="inline-start" />{/if}Save</Button
+                  >{#if detailsSaving}<Spinner data-icon="inline-start" />{/if}{$t('Save')}</Button
                 >
               </div>
             </div>
@@ -302,7 +310,7 @@
       dueDate={task.dueDate}
       priority={task.priority}
       {busy}
-      label={`Target date and priority for ${task.title}`}
+      label={$t('Target date and priority for {title}', { title: task.title })}
       bind:open={propertiesOpen}
       onChange={(payload) => onSave(task, payload)}
     />

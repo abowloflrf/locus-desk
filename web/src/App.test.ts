@@ -1,10 +1,11 @@
-import { mount, unmount } from 'svelte';
+import { mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from './App.svelte';
 import { getSession, login, logout } from './lib/api/auth';
 import { listLibraryItems } from './lib/api/library';
 import { createNote, listNotes, listTags } from './lib/api/notes';
+import { getAiSettings, getGeneralSettings, saveGeneralSettings } from './lib/api/settings';
 import { listTasks } from './lib/api/tasks';
 import type { SessionInfo } from './lib/api/types';
 
@@ -39,11 +40,18 @@ vi.mock('./lib/api/tasks', () => ({
   updateTask: vi.fn(),
 }));
 
+vi.mock('./lib/api/settings', () => ({
+  getAiSettings: vi.fn(),
+  getGeneralSettings: vi.fn(),
+  saveGeneralSettings: vi.fn(),
+}));
+
 const oldSession = session('old-owner', '2026-08-23');
 const newSession = session('new-owner', '2026-08-24');
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
+  localStorage.removeItem('locus.language');
   vi.stubGlobal(
     'matchMedia',
     vi.fn(
@@ -64,6 +72,8 @@ beforeEach(() => {
   vi.mocked(listLibraryItems).mockResolvedValue({ items: [], page: 1, pageSize: 30, total: 0 });
   vi.mocked(listTags).mockResolvedValue({ items: [] });
   vi.mocked(listTasks).mockResolvedValue({ items: [] });
+  vi.mocked(getGeneralSettings).mockResolvedValue({ language: 'en' });
+  vi.mocked(getAiSettings).mockResolvedValue({ baseUrl: '', model: '', hasApiKey: false });
   vi.mocked(login).mockResolvedValue(newSession);
   vi.mocked(logout).mockResolvedValue();
 });
@@ -72,6 +82,77 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   document.body.replaceChildren();
+});
+
+describe('App language preference', () => {
+  it('updates the mounted interface after saving and restores the account language on reload', async () => {
+    window.history.replaceState({}, '', '/settings');
+    vi.mocked(getSession).mockResolvedValue(oldSession);
+    const save = deferred<{ language: 'zh-CN' }>();
+    vi.mocked(saveGeneralSettings).mockReturnValueOnce(save.promise);
+    const { component, target } = mountApp();
+
+    try {
+      await vi.waitFor(() => expect(target.querySelector('#ai-model')).not.toBeNull());
+      const model = target.querySelector<HTMLInputElement>('#ai-model')!;
+      const chinese = target.querySelector<HTMLButtonElement>('button[lang="zh-CN"]')!;
+      model.value = 'unsaved-model';
+      model.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
+      chinese.focus();
+      chinese.click();
+      await vi.waitFor(() =>
+        expect(saveGeneralSettings).toHaveBeenCalledWith(
+          { language: 'zh-CN' },
+          expect.any(AbortSignal),
+        ),
+      );
+      expect(document.documentElement.lang).toBe('en');
+      expect(getGeneralSettings).toHaveBeenCalledOnce();
+
+      save.resolve({ language: 'zh-CN' });
+      await vi.waitFor(() => expect(document.title).toBe('设置 · Locus Desk'));
+      expect(document.documentElement.lang).toBe('zh-CN');
+      expect(target.querySelector('a[href="/notes"]')?.textContent).toContain('备忘录');
+      expect(target.textContent).toContain('语言已保存。');
+      expect(target.querySelector('#ai-model')).toBe(model);
+      expect(model.value).toBe('unsaved-model');
+      expect(document.activeElement).toBe(chinese);
+    } finally {
+      await unmount(component);
+    }
+
+    localStorage.removeItem('locus.language');
+    window.history.replaceState({}, '', '/notes');
+    vi.mocked(getGeneralSettings).mockResolvedValue({ language: 'zh-CN' });
+    vi.mocked(listNotes).mockResolvedValue({
+      items: [
+        {
+          uid: 'saved-memo',
+          content: 'A saved memo',
+          createdAt: '2026-08-23T16:30:00.000Z',
+          updatedAt: '2026-08-23T16:30:00.000Z',
+          pinned: false,
+          status: 'ACTIVE',
+          tags: [],
+        },
+      ],
+      page: 1,
+      pageSize: 30,
+      total: 1,
+    });
+    const reloaded = mountApp();
+    try {
+      await vi.waitFor(() => expect(reloaded.target.textContent).toContain('A saved memo'));
+      expect(document.documentElement.lang).toBe('zh-CN');
+      expect(document.title).toBe('备忘录 · Locus Desk');
+      expect(reloaded.target.querySelector('input[placeholder="搜索备忘录"]')).not.toBeNull();
+      expect(reloaded.target.textContent).toContain('2026年8月');
+      expect(reloaded.target.querySelector('time')?.textContent).toBe('8月24日 · 00:30');
+    } finally {
+      await unmount(reloaded.component);
+    }
+  });
 });
 
 describe('App session generations', () => {

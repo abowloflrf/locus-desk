@@ -2,7 +2,10 @@
   import { Calendar as CalendarPrimitive } from 'bits-ui';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import { buttonVariants, type ButtonVariant } from '$lib/components/ui/button/index.js';
+  import { getLocale } from '$lib/locale';
   import { cn } from '$lib/utils.js';
+
+  const { t } = getLocale();
 
   let {
     ref = $bindable(null),
@@ -28,9 +31,13 @@
   )}
   {...restProps}
 >
-  {#if children}
-    {@render children?.()}
-  {:else}
-    {@render Fallback()}
-  {/if}
+  {#snippet child({ props })}
+    <button {...props} aria-label={$t('Next month')}>
+      {#if children}
+        {@render children()}
+      {:else}
+        {@render Fallback()}
+      {/if}
+    </button>
+  {/snippet}
 </CalendarPrimitive.NextButton>

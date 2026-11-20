@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import { onMount } from 'svelte';
   import { createSummaryReveal } from '../summary-markdown';
   import Sparkles from '@lucide/svelte/icons/sparkles';
@@ -6,10 +8,11 @@
   import ChevronUp from '@lucide/svelte/icons/chevron-up';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import { getArticleSummary, generateArticleSummary, type ArticleSummary } from '../api/summaries';
-  import { errorMessage } from '../api/client';
   import { Button } from './ui/button';
   import { Spinner } from './ui/spinner';
   import StatusMessage from './StatusMessage.svelte';
+
+  const { t } = getLocale();
 
   let { uid, contentVersion }: { uid: string; contentVersion: number } = $props();
   const id = $props.id();
@@ -33,7 +36,7 @@
     cancelAnimationFrame(animationFrame);
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       revealProgress = null;
-      status = 'AI summary generated.';
+      status = $t('AI summary generated.');
       return;
     }
     const duration = Math.min(2200, Math.max(220, rendered.textLength * 4));
@@ -48,7 +51,7 @@
       } else {
         revealing = false;
         revealProgress = null;
-        status = 'AI summary generated.';
+        status = $t('AI summary generated.');
       }
     }
     animationFrame = requestAnimationFrame(frame);
@@ -69,7 +72,7 @@
       summary = await getArticleSummary(uid, controller.signal);
       loaded = true;
     } catch (cause) {
-      if (!controller.signal.aborted) error = errorMessage(cause, 'Unable to load the AI summary.');
+      if (!controller.signal.aborted) error = $t.error(cause, 'Unable to load the AI summary.');
     } finally {
       loading = false;
     }
@@ -86,7 +89,7 @@
       summary = result;
       reveal();
     } catch (cause) {
-      if (!controller.signal.aborted) error = errorMessage(cause, 'Unable to generate a summary.');
+      if (!controller.signal.aborted) error = $t.error(cause, 'Unable to generate a summary.');
     } finally {
       generating = false;
     }
@@ -97,15 +100,15 @@
   <div class="summary-header">
     <div class="summary-label">
       <Sparkles size={16} aria-hidden="true" />
-      <h2 id={`${id}-title`}>AI summary</h2>
-      {#if summary}<span class="summary-language"
-          >{summary.language === 'zh-CN' ? '中文' : 'English'}</span
+      <h2 id={`${id}-title`}>{$t('AI summary')}</h2>
+      {#if summary}<span class="summary-language" lang={summary.language}
+          >{summary.language === 'zh-CN' ? '简体中文' : 'English'}</span
         >{/if}
     </div>
     <Button
       variant="ghost"
       size="icon"
-      aria-label={expanded ? 'Collapse AI summary' : 'Expand AI summary'}
+      aria-label={expanded ? $t('Collapse AI summary') : $t('Expand AI summary')}
       aria-expanded={expanded}
       aria-controls={`${id}-body`}
       onclick={() => (expanded = !expanded)}
@@ -114,11 +117,15 @@
     </Button>
   </div>
   <div id={`${id}-body`} hidden={!expanded}>
-    <p class="summary-description">AI-generated overview · separate from the original article</p>
+    <p class="summary-description"
+      >{$t('AI-generated overview · separate from the original article')}</p
+    >
     {#if summary}
       {#if summary.contentVersion !== contentVersion}
         <StatusMessage tone="warning"
-          >The article has changed. Regenerate to summarize the current version.</StatusMessage
+          >{$t(
+            'The article has changed. Regenerate to summarize the current version.',
+          )}</StatusMessage
         >
       {/if}
       <div class="summary-text" lang={summary.language}>
@@ -129,15 +136,16 @@
       </div>
     {:else if !loading && loaded}
       <p class="summary-description">
-        Generate a summary in your Settings language. Runs only when you click.
+        {$t('Generate a summary in your Settings language. Runs only when you click.')}
       </p>
     {/if}
-    {#if loading}<p role="status" class="summary-progress"><Spinner /> Loading summary…</p>{/if}
+    {#if loading}<p role="status" class="summary-progress"><Spinner /> {$t('Loading summary…')}</p
+      >{/if}
     {#if error}<StatusMessage tone="error">{error}</StatusMessage>{/if}
     {#if !loading && !loaded}<Button
         variant="outline"
         class="mt-3 min-h-11"
-        onclick={() => void load()}>Retry summary</Button
+        onclick={() => void load()}>{$t('Retry summary')}</Button
       >{/if}
     {#if loaded}
       <Button
@@ -149,11 +157,11 @@
         {#if generating}<Spinner data-icon="inline-start" />{:else if summary}<RefreshCw
             data-icon="inline-start"
           />{:else}<Sparkles data-icon="inline-start" />{/if}
-        {generating ? 'Generating…' : summary ? 'Regenerate' : 'Generate summary'}
+        {generating ? $t('Generating…') : summary ? $t('Regenerate') : $t('Generate summary')}
       </Button>
     {/if}
   </div>
-  <span role="status" class="sr-only">{generating ? 'Generating AI summary…' : status}</span>
+  <span role="status" class="sr-only">{generating ? $t('Generating AI summary…') : status}</span>
 </aside>
 
 <style>

@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import { onDestroy } from 'svelte';
 
   import { createTask, deleteTask, listTasks, updateTask } from '../api/tasks';
-  import { errorMessage } from '../api/client';
   import type { CreateTaskRequest, Task, TaskStatus, UpdateTaskRequest } from '../api/types';
   import { captureListFocus, restoreListFocus, type ListFocusSnapshot } from '../utils/focus';
   import ConfirmDialog from './ConfirmDialog.svelte';
@@ -14,6 +15,8 @@
   import { Spinner } from './ui/spinner';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+
+  const { t } = getLocale();
 
   let {
     mode,
@@ -87,7 +90,7 @@
       if (id === requestId) tasks = response.items;
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === 'AbortError') return;
-      if (id === requestId) loadError = errorMessage(cause, 'Unable to load tasks.');
+      if (id === requestId) loadError = $t.error(cause, 'Unable to load tasks.');
     } finally {
       if (id === requestId) loading = false;
     }
@@ -101,10 +104,10 @@
     try {
       const task = await createTask(payload);
       tasks = [...tasks, task];
-      actionStatus = `Task added: ${task.title}.`;
+      actionStatus = $t('Task added: {title}.', { title: task.title });
       window.dispatchEvent(new CustomEvent('locus:tasks-changed'));
     } catch (cause) {
-      operationError = errorMessage(cause, 'Unable to add the task.');
+      operationError = $t.error(cause, 'Unable to add the task.');
       void loadCollection();
       throw cause;
     } finally {
@@ -137,15 +140,15 @@
       focusTask = updated;
       actionStatus =
         mode === 'todo' && !taskMatchesCurrentFilter(updated)
-          ? `Task completed and removed from Todo: ${task.title}.`
+          ? $t('Task completed and removed from Todo: {title}.', { title: task.title })
           : nextStatus === 'DONE'
-            ? `Task completed: ${task.title}.`
-            : `Task restored: ${task.title}.`;
+            ? $t('Task completed: {title}.', { title: task.title })
+            : $t('Task restored: {title}.', { title: task.title });
       window.dispatchEvent(new CustomEvent('locus:tasks-changed'));
     } catch (cause) {
       replaceTask(previous);
       focusTask = previous;
-      operationError = errorMessage(cause, 'Unable to update the task.');
+      operationError = $t.error(cause, 'Unable to update the task.');
       void loadCollection();
     } finally {
       markBusy(task.uid, false);
@@ -170,15 +173,15 @@
       if (!remainsVisible) {
         actionStatus =
           mode === 'todo'
-            ? `Task updated and removed from Todo: ${task.title}.`
-            : `Task updated and removed from the current view: ${task.title}.`;
+            ? $t('Task updated and removed from Todo: {title}.', { title: task.title })
+            : $t('Task updated and removed from the current view: {title}.', { title: task.title });
         await restoreListFocus(boardElement, focusSnapshot);
       } else {
-        actionStatus = `Task saved: ${updated.title}.`;
+        actionStatus = $t('Task saved: {title}.', { title: updated.title });
       }
       window.dispatchEvent(new CustomEvent('locus:tasks-changed'));
     } catch (cause) {
-      operationError = errorMessage(cause, 'Unable to save the task.');
+      operationError = $t.error(cause, 'Unable to save the task.');
       void loadCollection();
       throw cause;
     } finally {
@@ -197,10 +200,10 @@
       tasks = tasks.filter((item) => item.uid !== task.uid);
       pendingDelete = null;
       deleteError = null;
-      actionStatus = `Task deleted: ${task.title}.`;
+      actionStatus = $t('Task deleted: {title}.', { title: task.title });
       window.dispatchEvent(new CustomEvent('locus:tasks-changed'));
     } catch (cause) {
-      deleteError = errorMessage(cause, 'Unable to delete the task.');
+      deleteError = $t.error(cause, 'Unable to delete the task.');
       void loadCollection();
     } finally {
       deleteBusy = false;
@@ -269,7 +272,7 @@
 >
   {#if mode === 'all'}
     <header class="page-header max-md:sr-only">
-      <h1>Tasks</h1>
+      <h1>{$t('Tasks')}</h1>
     </header>
   {/if}
 
@@ -285,31 +288,33 @@
   {#if loading && tasks.length === 0}
     <div aria-live="polite" class="loading-state flex items-center justify-center gap-2">
       <Spinner />
-      Loading tasks…
+      {$t('Loading tasks…')}
     </div>
   {:else if loadError}
     <Empty.Root>
       <Empty.Header>
-        <Empty.Title>Unable to load tasks</Empty.Title>
+        <Empty.Title>{$t('Unable to load tasks')}</Empty.Title>
         <Empty.Description>{loadError}</Empty.Description>
       </Empty.Header>
       <Empty.Content>
-        <Button onclick={() => void loadCollection()} variant="secondary">Try again</Button>
+        <Button onclick={() => void loadCollection()} variant="secondary">{$t('Try again')}</Button>
       </Empty.Content>
     </Empty.Root>
   {:else if tasks.length === 0}
     <Empty.Root>
       <Empty.Header>
-        <Empty.Title>{mode === 'todo' ? 'No open tasks' : 'No tasks in this view'}</Empty.Title>
+        <Empty.Title
+          >{mode === 'todo' ? $t('No open tasks') : $t('No tasks in this view')}</Empty.Title
+        >
         <Empty.Description
           >{mode === 'todo'
-            ? 'Add one small next step to get started.'
-            : 'Create a task to get started.'}</Empty.Description
+            ? $t('Add one small next step to get started.')
+            : $t('Create a task to get started.')}</Empty.Description
         >
       </Empty.Header>
     </Empty.Root>
   {:else}
-    <div class="task-list" aria-label="Open tasks">
+    <div class="task-list" aria-label={$t('Open tasks')}>
       {#each openTasks as task (task.uid)}
         <TaskRow
           busy={busyUids.has(task.uid)}
@@ -332,7 +337,7 @@
             onclick={() => (completedOpen = !completedOpen)}
           >
             {#if completedOpen}<ChevronDown />{:else}<ChevronRight />{/if}
-            Completed <span>{completedTasks.length}</span>
+            {$t('Completed')} <span>{completedTasks.length}</span>
           </button>
         </h2>
         {#if completedOpen}
@@ -357,14 +362,16 @@
 
 <ConfirmDialog
   busy={deleteBusy}
-  confirmLabel="Delete task"
+  confirmLabel={$t('Delete task')}
   error={deleteError}
-  message={pendingDelete ? `“${pendingDelete.title}” will be permanently deleted.` : ''}
+  message={pendingDelete
+    ? $t('“{title}” will be permanently deleted.', { title: pendingDelete.title })
+    : ''}
   onCancel={cancelDelete}
   onConfirm={confirmDelete}
   onFallbackFocus={focusAfterDelete}
   open={Boolean(pendingDelete)}
-  title="Delete this task?"
+  title={$t('Delete this task?')}
 />
 
 <style>

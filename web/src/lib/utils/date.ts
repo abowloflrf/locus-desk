@@ -1,3 +1,4 @@
+import type { Language } from '../api/settings';
 import type { Note, Task } from '../api/types';
 
 const dateFormatterCache = new Map<string, Intl.DateTimeFormat>();
@@ -8,7 +9,11 @@ export interface NoteGroup {
   items: Note[];
 }
 
-export function groupNotesByMonth(notes: Note[], timeZone: string): NoteGroup[] {
+export function groupNotesByMonth(
+  notes: Note[],
+  timeZone: string,
+  language: Language = 'en',
+): NoteGroup[] {
   const groups = new Map<string, NoteGroup>();
 
   for (const note of sortNotesByCreatedAt(notes)) {
@@ -19,7 +24,7 @@ export function groupNotesByMonth(notes: Note[], timeZone: string): NoteGroup[] 
       group = {
         items: [],
         key,
-        label: getFormatter(timeZone, 'month').format(date),
+        label: getFormatter(timeZone, 'month', language).format(date),
       };
       groups.set(key, group);
     }
@@ -36,14 +41,26 @@ export function sortNotesByCreatedAt(notes: Note[]): Note[] {
   );
 }
 
-export function formatNoteTimestamp(value: string, timeZone: string): string {
-  const parts = getFormatter(timeZone, 'timestamp').formatToParts(new Date(value));
+export function formatNoteTimestamp(
+  value: string,
+  timeZone: string,
+  language: Language = 'en',
+): string {
+  const parts = getFormatter(timeZone, 'timestamp', language).formatToParts(new Date(value));
   const dateTime = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  return `${dateTime.month}/${dateTime.day} · ${dateTime.hour}:${dateTime.minute}`;
+  const day =
+    language === 'zh-CN'
+      ? `${Number(dateTime.month)}月${Number(dateTime.day)}日`
+      : `${dateTime.month}/${dateTime.day}`;
+  return `${day} · ${dateTime.hour}:${dateTime.minute}`;
 }
 
-export function formatCompactDate(value: string, timeZone: string): string {
-  return getFormatter(timeZone, 'compact').format(new Date(value));
+export function formatCompactDate(
+  value: string,
+  timeZone: string,
+  language: Language = 'en',
+): string {
+  return getFormatter(timeZone, 'compact', language).format(new Date(value));
 }
 
 export function formatTodayLabel(today: string): string {
@@ -79,13 +96,14 @@ export function isTaskOverdue(task: Task, today: string): boolean {
 function getFormatter(
   timeZone: string,
   type: 'compact' | 'month' | 'timestamp',
+  language: Language,
 ): Intl.DateTimeFormat {
-  const key = `${timeZone}:${type}`;
+  const key = `${timeZone}:${type}:${language}`;
   const cached = dateFormatterCache.get(key);
   if (cached) return cached;
 
   const formatter = new Intl.DateTimeFormat(
-    'en',
+    language,
     type === 'month'
       ? { month: 'long', timeZone, year: 'numeric' }
       : type === 'compact'

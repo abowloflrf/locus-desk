@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import { parseDate } from '@internationalized/date';
   import CalendarOff from '@lucide/svelte/icons/calendar-off';
   import CalendarDays from '@lucide/svelte/icons/calendar-days';
@@ -10,7 +12,6 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import { tick } from 'svelte';
   import type { TaskPriority, UpdateTaskRequest } from '../api/types';
-  import { errorMessage } from '../api/client';
   import { taskDateShortcuts } from '../utils/task-date';
   import { Button } from './ui/button';
   import { Calendar } from './ui/calendar';
@@ -18,6 +19,8 @@
   import * as ToggleGroup from './ui/toggle-group';
   import { Spinner } from './ui/spinner';
   import * as Field from './ui/field';
+
+  const { language, t } = getLocale();
 
   let {
     today,
@@ -73,7 +76,7 @@
         chooseButton?.focus();
       }
     } catch (cause) {
-      error = errorMessage(cause, 'Unable to update the task.');
+      error = $t.error(cause, 'Unable to update the task.');
     } finally {
       saving = false;
     }
@@ -92,7 +95,7 @@
       <Button
         {...props}
         aria-label={label}
-        title="Target date and priority"
+        title={$t('Target date and priority')}
         disabled={busy}
         size="icon-sm"
         variant="ghost"
@@ -104,7 +107,7 @@
   <Popover.Content
     align="end"
     class="task-properties max-h-[var(--bits-popover-content-available-height)] w-[min(304px,calc(100vw-2rem))] overflow-y-auto overscroll-contain"
-    aria-label="Task properties"
+    aria-label={$t('Task properties')}
     data-calendar-open={calendarOpen}
     collisionPadding={4}
   >
@@ -119,7 +122,8 @@
           chooseButton?.focus();
         }}
       >
-        <ArrowLeft data-icon="inline-start" /> Target date
+        <ArrowLeft data-icon="inline-start" />
+        {$t('Target date')}
       </Button>
       <Calendar
         type="single"
@@ -128,11 +132,13 @@
         {disabled}
         value={dueDate ? parseDate(dueDate) : undefined}
         placeholder={parseDate(dueDate || today)}
+        locale={$language === 'en' ? 'en-US' : $language}
+        calendarLabel={$t('Target date')}
         onValueChange={(date) => setDate(date?.toString() ?? null)}
         class="mx-auto w-fit p-0"
       />
     {:else}
-      <p class="property-label">Target date</p>
+      <p class="property-label">{$t('Target date')}</p>
       <div class="date-choices">
         <ToggleGroup.Root
           type="single"
@@ -143,22 +149,25 @@
             }
           }
           {disabled}
-          aria-label="Target date shortcuts"
+          aria-label={$t('Target date shortcuts')}
           class="grid w-full grid-cols-3 gap-0"
         >
-          <ToggleGroup.Item value="today" aria-label="Today" title="Today" class="size-11 p-0"
-            ><Sun /></ToggleGroup.Item
+          <ToggleGroup.Item
+            value="today"
+            aria-label={$t('Today')}
+            title={$t('Today')}
+            class="size-11 p-0"><Sun /></ToggleGroup.Item
           >
           <ToggleGroup.Item
             value="tomorrow"
-            aria-label="Tomorrow"
-            title="Tomorrow"
+            aria-label={$t('Tomorrow')}
+            title={$t('Tomorrow')}
             class="size-11 p-0"><Sunrise /></ToggleGroup.Item
           >
           <ToggleGroup.Item
             value="thisWeek"
-            aria-label="This week"
-            title={`This week · Sunday, ${shortcuts.thisWeek}`}
+            aria-label={$t('This week')}
+            title={$t('This week · Sunday, {date}', { date: shortcuts.thisWeek })}
             class="size-11 p-0"><CalendarRange /></ToggleGroup.Item
           >
         </ToggleGroup.Root>
@@ -168,8 +177,8 @@
           variant="ghost"
           size="icon"
           class="size-11"
-          aria-label="Choose date"
-          title="Choose date"
+          aria-label={$t('Choose date')}
+          title={$t('Choose date')}
           onclick={() => (calendarOpen = true)}><CalendarDays /></Button
         >
         <Button
@@ -177,8 +186,8 @@
           size="icon"
           class="size-11"
           {disabled}
-          aria-label="No date"
-          title="No date"
+          aria-label={$t('No date')}
+          title={$t('No date')}
           aria-pressed={!dueDate}
           onclick={() => setDate(null)}><CalendarOff /></Button
         >
@@ -188,7 +197,7 @@
         variant="priority"
         spacing={1}
         class="mt-2"
-        aria-label="Task priority"
+        aria-label={$t('Task priority')}
         bind:value={
           () => String(priority),
           (value) => {
@@ -197,19 +206,22 @@
         }
         {disabled}
       >
-        <ToggleGroup.Item value="0" aria-label="No priority" title="No priority" class="size-11 p-0"
-          ><Flag /></ToggleGroup.Item
+        <ToggleGroup.Item
+          value="0"
+          aria-label={$t('No priority')}
+          title={$t('No priority')}
+          class="size-11 p-0"><Flag /></ToggleGroup.Item
         >
         <ToggleGroup.Item
           value="1"
-          aria-label="High priority"
-          title="High priority"
+          aria-label={$t('High priority')}
+          title={$t('High priority')}
           data-priority="high"
           class="size-11 p-0"><Flag fill="currentColor" /></ToggleGroup.Item
         >
       </ToggleGroup.Root>
     {/if}
-    {#if saving}<span class="property-status" role="status"><Spinner /> Saving…</span>{/if}
+    {#if saving}<span class="property-status" role="status"><Spinner /> {$t('Saving…')}</span>{/if}
     {#if error}<Field.Error>{error}</Field.Error>{/if}
   </Popover.Content>
 </Popover.Root>

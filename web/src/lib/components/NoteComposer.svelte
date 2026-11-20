@@ -1,13 +1,16 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import { onMount, tick } from 'svelte';
   import * as Field from '$lib/components/ui/field';
   import * as InputGroup from '$lib/components/ui/input-group';
   import { Spinner } from '$lib/components/ui/spinner';
   import { cn } from '$lib/utils';
 
-  import { errorMessage } from '../api/client';
   import type { Note } from '../api/types';
   import { getMemoDrafts } from '../memo-drafts';
+
+  const { t } = getLocale();
 
   let {
     focusOnOpen = false,
@@ -45,7 +48,7 @@
     const submittedContent = content;
     const trimmed = content.trim();
     if (!trimmed) {
-      error = 'Write something before saving.';
+      error = $t('Write something before saving.');
       textarea?.focus();
       return;
     }
@@ -56,7 +59,7 @@
       await onCreate(submittedContent);
       if (content === submittedContent) updateContent('');
     } catch (cause) {
-      error = errorMessage(cause, 'Unable to save the memo.');
+      error = $t.error(cause, 'Unable to save the memo.');
     } finally {
       busy = false;
       await tick();
@@ -80,9 +83,9 @@
 </script>
 
 <section class="note-composer mb-3" aria-labelledby="composer-title">
-  <h2 class="sr-only" id="composer-title">Create a memo</h2>
+  <h2 class="sr-only" id="composer-title">{$t('Create a memo')}</h2>
   <Field.Field data-invalid={Boolean(error)}>
-    <Field.Label class="sr-only" for="note-composer-input">Memo content</Field.Label>
+    <Field.Label class="sr-only" for="note-composer-input">{$t('Memo content')}</Field.Label>
     <InputGroup.Root variant="quiet">
       <InputGroup.Textarea
         aria-describedby={error ? 'composer-error' : undefined}
@@ -94,7 +97,7 @@
         id="note-composer-input"
         oninput={resizeTextarea}
         onkeydown={handleKeydown}
-        placeholder="Write a quick memo…"
+        placeholder={$t('Write a quick memo…')}
         rows={2}
       />
       <InputGroup.Addon align="block-end" class={cn(!showActions && 'hidden')}>
@@ -106,7 +109,7 @@
           variant="default"
         >
           {#if busy}<Spinner data-icon="inline-start" />{/if}
-          {busy ? 'Saving…' : 'Save'}
+          {busy ? $t('Saving…') : $t('Save')}
         </InputGroup.Button>
       </InputGroup.Addon>
     </InputGroup.Root>

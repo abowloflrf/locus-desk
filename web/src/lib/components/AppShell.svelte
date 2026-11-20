@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import Columns2 from '@lucide/svelte/icons/columns-2';
   import ListChecks from '@lucide/svelte/icons/list-checks';
   import ListTodo from '@lucide/svelte/icons/list-todo';
@@ -7,13 +9,15 @@
   import { onMount, tick, type Snippet } from 'svelte';
 
   import type { SessionInfo } from '../api/types';
-  import type { ProtectedRoute } from '../routes';
+  import { routeLabel, type ProtectedRoute } from '../routes';
   import Sidebar from './Sidebar.svelte';
   import TaskBoard from './TaskBoard.svelte';
   import * as Alert from './ui/alert';
   import { Button } from './ui/button';
   import * as Sheet from './ui/sheet';
   import * as ToggleGroup from './ui/toggle-group';
+
+  const { t } = getLocale();
 
   let {
     current,
@@ -135,7 +139,7 @@
     href={!compact && current === 'home' && workspaceLayout === 'todo'
       ? '#todo-panel'
       : '#main-content'}
-    inert={compact && todoOpen}>Skip to content</a
+    inert={compact && todoOpen}>{$t('Skip to content')}</a
   >
   {#if notice}
     <Alert.Root
@@ -146,7 +150,7 @@
     >
       <Alert.Description>{notice}</Alert.Description>
       <Button class="ml-auto shrink-0" onclick={onDismissNotice} size="sm" variant="ghost">
-        Dismiss
+        {$t('Dismiss')}
       </Button>
     </Alert.Root>
   {/if}
@@ -172,9 +176,9 @@
   >
     {#if current === 'home' && !compact}
       <header class="workspace-toolbar">
-        <span>Workspace</span>
+        <span>{$t('Workspace')}</span>
         <ToggleGroup.Root
-          aria-label="Workspace layout"
+          aria-label={$t('Workspace layout')}
           bind:value={
             () => workspaceLayout,
             (value) => {
@@ -187,13 +191,21 @@
           type="single"
           variant="segmented"
         >
-          <ToggleGroup.Item aria-label="Show Memos only" title="Memos only" value="notes">
+          <ToggleGroup.Item
+            aria-label={$t('Show Memos only')}
+            title={$t('Memos only')}
+            value="notes"
+          >
             <PanelLeft />
           </ToggleGroup.Item>
-          <ToggleGroup.Item aria-label="Show Memos and Todo" title="Memos and Todo" value="split">
+          <ToggleGroup.Item
+            aria-label={$t('Show Memos and Todo')}
+            title={$t('Memos and Todo')}
+            value="split"
+          >
             <Columns2 />
           </ToggleGroup.Item>
-          <ToggleGroup.Item aria-label="Show Todo only" title="Todo only" value="todo">
+          <ToggleGroup.Item aria-label={$t('Show Todo only')} title={$t('Todo only')} value="todo">
             <ListChecks />
           </ToggleGroup.Item>
         </ToggleGroup.Root>
@@ -217,19 +229,7 @@
             onNavigate(mobile ? 'notes' : 'home');
           }}>Locus</a
         >
-        <span
-          >{current === 'home'
-            ? 'Workspace'
-            : current === 'notes'
-              ? 'Memos'
-              : current === 'library'
-                ? 'Library'
-                : current === 'tasks'
-                  ? 'Tasks'
-                  : current === 'settings'
-                    ? 'Settings'
-                    : 'Archive'}</span
-        >
+        <span>{$t(routeLabel[current])}</span>
         <div class="compact-topbar-actions">
           {#if current === 'home' && !mobile}
             <Button
@@ -241,15 +241,15 @@
               type="button"
             >
               <ListTodo data-icon="inline-start" />
-              Todo
+              {$t('Todo')}
             </Button>
           {/if}
           <Button
-            aria-label="Sign out"
+            aria-label={$t('Sign out')}
             class="hidden max-[767px]:inline-flex"
             onclick={() => void onLogout()}
             size="icon"
-            title="Sign out"
+            title={$t('Sign out')}
             type="button"
             variant="ghost"
           >
@@ -265,14 +265,14 @@
     {#if current === 'home' && !compact}
       <aside
         aria-hidden={workspaceLayout === 'notes'}
-        aria-label="Todo tasks"
+        aria-label={$t('Todo tasks')}
         class="todo-rail"
         id="todo-panel"
         inert={workspaceLayout === 'notes'}
         tabindex="-1"
       >
         <div class="todo-content">
-          <h2 class="sr-only">Todo</h2>
+          <h2 class="sr-only">{$t('Todo')}</h2>
           <TaskBoard mode="todo" {refreshToken} today={session.workspace.today} />
         </div>
       </aside>
@@ -286,8 +286,8 @@
       class="w-full max-w-[24.375rem] overflow-y-auto p-6 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:max-w-sm"
     >
       <Sheet.Header class="sr-only">
-        <Sheet.Title>Todo</Sheet.Title>
-        <Sheet.Description>Review and manage your current tasks.</Sheet.Description>
+        <Sheet.Title>{$t('Todo')}</Sheet.Title>
+        <Sheet.Description>{$t('Review and manage your current tasks.')}</Sheet.Description>
       </Sheet.Header>
       <TaskBoard mode="todo" {refreshToken} today={session.workspace.today} />
     </Sheet.Content>

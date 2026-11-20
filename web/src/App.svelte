@@ -2,13 +2,9 @@
   import { onMount } from 'svelte';
 
   import { getSession, login, logout } from './lib/api/auth';
-  import {
-    advanceAuthGeneration,
-    ApiClientError,
-    errorMessage,
-    setUnauthorizedHandler,
-  } from './lib/api/client';
+  import { advanceAuthGeneration, ApiClientError, setUnauthorizedHandler } from './lib/api/client';
   import type { SessionInfo } from './lib/api/types';
+  import { provideLocale, setDocumentLanguage, type UiError } from './lib/locale';
   import type { MemoListView } from './lib/memo-view';
   import { Button } from './lib/components/ui/button';
   import { Spinner } from './lib/components/ui/spinner';
@@ -16,17 +12,21 @@
   import {
     pathForRoute,
     routeFromPath,
+    routeLabel,
     safeReturnPath,
     type AppRoute,
     type ProtectedRoute,
   } from './lib/routes';
+
+  const locale = provideLocale();
+  const { language, t } = locale;
 
   type AuthStatus = 'checking' | 'anonymous' | 'authenticated' | 'error';
 
   let route = $state<AppRoute>(routeFromPath(window.location.pathname));
   let authStatus = $state<AuthStatus>('checking');
   let session = $state<SessionInfo | null>(null);
-  let authError = $state<string | null>(null);
+  let authError = $state<UiError | null>(null);
   let returnPath = $state(safeReturnPath(window.location.pathname));
   let taskRefreshToken = $state(0);
   let immersive = $state(false);
@@ -42,21 +42,10 @@
   let sessionGeneration = 0;
   let sessionRefresh: { controller: AbortController; generation: number } | null = null;
 
-  let pageTitle = $derived(
-    route === 'login'
-      ? 'Sign in · Locus Desk'
-      : route === 'home'
-        ? 'Workspace · Locus Desk'
-        : route === 'notes'
-          ? 'Memos · Locus Desk'
-          : route === 'library'
-            ? 'Library · Locus Desk'
-            : route === 'tasks'
-              ? 'Tasks · Locus Desk'
-              : route === 'settings'
-                ? 'Settings · Locus Desk'
-                : 'Archive · Locus Desk',
-  );
+  const pageTitle = $derived(`${$t(routeLabel[route])} · Locus Desk`);
+  const notice = $derived(authError && $t.error(authError.cause, authError.fallback));
+
+  $effect(() => setDocumentLanguage($language));
 
   $effect(() => {
     if (authStatus === 'authenticated' && route === 'login') {
@@ -119,12 +108,14 @@
     };
   });
 
-  async function checkSession(): Promise<void> {
+  async function checkSession(currentSession?: SessionInfo): Promise<void> {
     const generation = sessionGeneration;
     authStatus = 'checking';
     authError = null;
     try {
-      const current = await getSession();
+      const current = currentSession ?? (await getSession());
+      if (generation !== sessionGeneration) return;
+      await loadLanguage();
       if (generation !== sessionGeneration) return;
       session = current;
       authError = null;
@@ -137,7 +128,15 @@
         return;
       }
       authStatus = 'error';
-      authError = errorMessage(cause, 'Unable to reach Locus Desk.');
+      authError = { cause, fallback: 'Unable to reach Locus Desk.' };
+    }
+  }
+
+  async function loadLanguage(): Promise<void> {
+    try {
+      await locale.load();
+    } catch {
+      // An unavailable preference can be retried from Settings.
     }
   }
 
@@ -150,6 +149,13 @@
     try {
       const current = await getSession(controller.signal);
       if (generation !== sessionGeneration) return;
+      if (session && current.user.uid !== session.user.uid) {
+        advanceSessionGeneration();
+        memoViews.clear();
+        memoView = getMemoView(route);
+        void checkSession(current);
+        return;
+      }
       if (session && current.workspace.today !== session.workspace.today) {
         taskRefreshToken += 1;
       }
@@ -159,7 +165,7 @@
       if (generation !== sessionGeneration) return;
       if (cause instanceof DOMException && cause.name === 'AbortError') return;
       if (!(cause instanceof ApiClientError && cause.status === 401)) {
-        authError = errorMessage(cause, 'Unable to refresh the workspace.');
+        authError = { cause, fallback: 'Unable to refresh the workspace.' };
       }
     } finally {
       if (sessionRefresh?.controller === controller) sessionRefresh = null;
@@ -171,6 +177,9 @@
     const current = await login({ username, password });
     if (generation !== sessionGeneration) return current;
     advanceSessionGeneration();
+    const loginGeneration = sessionGeneration;
+    await loadLanguage();
+    if (loginGeneration !== sessionGeneration) return current;
     session = current;
     authError = null;
     authStatus = 'authenticated';
@@ -186,7 +195,7 @@
       handleUnauthorized();
     } catch (cause) {
       if (generation !== sessionGeneration) return;
-      authError = errorMessage(cause, 'Unable to sign out.');
+      authError = { cause, fallback: 'Unable to sign out.' };
     }
   }
 
@@ -202,6 +211,7 @@
 
   function advanceSessionGeneration(): void {
     sessionGeneration += 1;
+    locale.reset();
     sessionRefresh?.controller.abort();
     sessionRefresh = null;
     advanceAuthGeneration();
@@ -275,10 +285,10 @@
       aria-hidden="true">L</span
     >
     <div class="grid max-w-md gap-1.5">
-      <h1 class="text-xl font-semibold tracking-tight">Workspace unavailable</h1>
-      <p class="text-sm leading-6 text-muted-foreground">{authError}</p>
+      <h1 class="text-xl font-semibold tracking-tight">{$t('Workspace unavailable')}</h1>
+      <p class="text-sm leading-6 text-muted-foreground">{notice}</p>
     </div>
-    <Button onclick={() => void checkSession()}>Try again</Button>
+    <Button onclick={() => void checkSession()}>{$t('Try again')}</Button>
   </main>
 {:else if authStatus === 'anonymous' || !session}
   <LoginPage onLogin={handleLogin} />
@@ -290,7 +300,7 @@
       bind:mainContent
       current={route as ProtectedRoute}
       {immersive}
-      notice={authError}
+      {notice}
       onDismissNotice={() => (authError = null)}
       onLogout={handleLogout}
       onNavigate={navigate}
@@ -367,7 +377,7 @@
     >
     <p class="flex items-center gap-2 text-sm text-muted-foreground">
       <Spinner />
-      Opening your workspace…
+      {$t('Opening your workspace…')}
     </p>
   </main>
 {/snippet}
@@ -375,13 +385,14 @@
 {#snippet openingPage()}
   <div class="loading-state flex items-center justify-center gap-2" role="status">
     <Spinner />
-    Opening page…
+    {$t('Opening page…')}
   </div>
 {/snippet}
 
 {#snippet pageUnavailable()}
   <div class="grid justify-items-center gap-3 px-6 py-12 text-center" role="alert">
-    <p class="m-0 text-sm">Unable to load this page.</p>
-    <Button onclick={() => window.location.reload()} variant="secondary">Reload page</Button>
+    <p class="m-0 text-sm">{$t('Unable to load this page.')}</p>
+    <Button onclick={() => window.location.reload()} variant="secondary">{$t('Reload page')}</Button
+    >
   </div>
 {/snippet}

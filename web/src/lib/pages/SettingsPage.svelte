@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getLocale, type UiError } from '$lib/locale';
+
   import { onMount, tick } from 'svelte';
   import GeneralSettings from '../components/GeneralSettings.svelte';
   import { Button } from '$lib/components/ui/button';
@@ -6,8 +8,10 @@
   import { Input } from '$lib/components/ui/input';
   import { Spinner } from '$lib/components/ui/spinner';
   import StatusMessage from '../components/StatusMessage.svelte';
-  import { errorMessage } from '../api/client';
+  import type { StaticMessageKey } from '$lib/messages';
   import { getAiSettings, saveAiSettings, testAiSettings, type AiSettings } from '../api/settings';
+
+  const { t } = getLocale();
 
   let saved = $state<AiSettings | null>(null);
   let baseUrl = $state('');
@@ -16,10 +20,11 @@
   let loading = $state(true);
   let busy = $state(false);
   let testing = $state(false);
-  let testResult = $state('');
-  let error = $state('');
-  let success = $state('');
-  let errors = $state<Record<string, string>>({});
+  let testSeconds = $state<string | null>(null);
+  let failure = $state<UiError | null>(null);
+  const error = $derived(failure && $t.error(failure.cause, failure.fallback));
+  let success = $state(false);
+  let errors = $state<Record<string, StaticMessageKey>>({});
   let form = $state<HTMLFormElement>();
   const controller = new AbortController();
   let dirty = $derived(
@@ -33,13 +38,13 @@
 
   async function load() {
     loading = true;
-    error = '';
+    failure = null;
     try {
       saved = await getAiSettings(controller.signal);
       baseUrl = saved.baseUrl;
       model = saved.model;
     } catch (cause) {
-      if (!controller.signal.aborted) error = errorMessage(cause, 'Unable to load settings.');
+      if (!controller.signal.aborted) failure = { cause, fallback: 'Unable to load settings.' };
     } finally {
       loading = false;
     }
@@ -47,8 +52,8 @@
 
   async function validate(): Promise<boolean> {
     errors = {};
-    error = '';
-    success = '';
+    failure = null;
+    success = false;
     try {
       const url = new URL(baseUrl.trim());
       if (
@@ -94,13 +99,13 @@
 
   async function testConnection() {
     if (busy || testing || !saved || !(await validate())) return;
-    testResult = '';
+    testSeconds = null;
     testing = true;
     try {
       const result = await testAiSettings(payload(), controller.signal);
-      testResult = `Connection successful. Model responded in ${(result.elapsedMs / 1000).toFixed(2)} s.`;
+      testSeconds = (result.elapsedMs / 1000).toFixed(2);
     } catch (cause) {
-      if (!controller.signal.aborted) error = errorMessage(cause, 'Unable to test the model.');
+      if (!controller.signal.aborted) failure = { cause, fallback: 'Unable to test the model.' };
     } finally {
       testing = false;
     }
@@ -115,9 +120,9 @@
       baseUrl = saved.baseUrl;
       model = saved.model;
       apiKey = '';
-      success = 'Settings saved.';
+      success = true;
     } catch (cause) {
-      if (!controller.signal.aborted) error = errorMessage(cause, 'Unable to save settings.');
+      if (!controller.signal.aborted) failure = { cause, fallback: 'Unable to save settings.' };
     } finally {
       busy = false;
     }
@@ -135,38 +140,39 @@
 
 <div class="page settings-page">
   <header class="page-header">
-    <h1 class="max-md:sr-only">Settings</h1>
+    <h1 class="max-md:sr-only">{$t('Settings')}</h1>
   </header>
   <GeneralSettings />
   <section class="max-w-[560px]" aria-labelledby="ai-settings-title">
     <div class="mb-8">
-      <h2 id="ai-settings-title" class="mb-2 text-base font-semibold">AI model</h2>
+      <h2 id="ai-settings-title" class="mb-2 text-base font-semibold">{$t('AI model')}</h2>
       <p class="text-sm leading-6 text-muted-foreground">
-        Configure an OpenAI-compatible provider for article summaries in Library.
+        {$t('Configure an OpenAI-compatible provider for article summaries in Library.')}
       </p>
       <p class="mt-2 text-xs leading-5 text-muted-foreground">
-        Generate summaries manually from the top of any prepared Library article.
+        {$t('Generate summaries manually from the top of any prepared Library article.')}
       </p>
     </div>
     {#if loading}
       <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner /> Loading settings…
+        <Spinner />
+        {$t('Loading settings…')}
       </p>
     {:else if saved}
       <form
         bind:this={form}
         onsubmit={save}
         oninput={() => {
-          success = '';
-          testResult = '';
-          error = '';
+          success = false;
+          testSeconds = null;
+          failure = null;
         }}
         novalidate
         aria-busy={busy || testing}
       >
         <Field.Group>
           <Field.Field data-invalid={Boolean(errors.baseUrl)}>
-            <Field.Label for="ai-base-url">Base URL</Field.Label>
+            <Field.Label for="ai-base-url">{$t('Base URL')}</Field.Label>
             <Input
               class="max-md:min-h-11"
               id="ai-base-url"
@@ -180,12 +186,15 @@
               aria-describedby={errors.baseUrl ? 'ai-url-error' : 'ai-url-hint'}
             />
             <Field.Description id="ai-url-hint"
-              >Use your provider's API base URL, including its version path, such as /v1.</Field.Description
+              >{$t(
+                "Use your provider's API base URL, including its version path, such as /v1.",
+              )}</Field.Description
             >
-            {#if errors.baseUrl}<Field.Error id="ai-url-error">{errors.baseUrl}</Field.Error>{/if}
+            {#if errors.baseUrl}<Field.Error id="ai-url-error">{$t(errors.baseUrl)}</Field.Error
+              >{/if}
           </Field.Field>
           <Field.Field data-invalid={Boolean(errors.apiKey)}>
-            <Field.Label for="ai-api-key">API key</Field.Label>
+            <Field.Label for="ai-api-key">{$t('API key')}</Field.Label>
             <Input
               class="max-md:min-h-11"
               id="ai-api-key"
@@ -193,8 +202,8 @@
               bind:value={apiKey}
               disabled={busy || testing}
               placeholder={saved.hasApiKey
-                ? 'Key saved · enter a new key to replace it'
-                : 'Enter your API key'}
+                ? $t('Key saved · enter a new key to replace it')
+                : $t('Enter your API key')}
               autocomplete="new-password"
               spellcheck={false}
               aria-invalid={Boolean(errors.apiKey)}
@@ -202,36 +211,36 @@
             />
             <Field.Description id="ai-key-hint"
               >{saved.hasApiKey
-                ? 'Leave blank to keep your saved key.'
-                : 'Optional for providers that do not require authentication.'} Stored on the server for
-              your account in this workspace.</Field.Description
+                ? $t('Leave blank to keep your saved key.')
+                : $t('Optional for providers that do not require authentication.')}
+              {$t('Stored on the server for your account in this workspace.')}</Field.Description
             >
-            {#if errors.apiKey}<Field.Error id="ai-key-error">{errors.apiKey}</Field.Error>{/if}
+            {#if errors.apiKey}<Field.Error id="ai-key-error">{$t(errors.apiKey)}</Field.Error>{/if}
           </Field.Field>
           <Field.Field data-invalid={Boolean(errors.model)}>
-            <Field.Label for="ai-model">Model</Field.Label>
+            <Field.Label for="ai-model">{$t('Model')}</Field.Label>
             <Input
               class="max-md:min-h-11"
               id="ai-model"
               bind:value={model}
               disabled={busy || testing}
-              placeholder="Enter a model ID"
+              placeholder={$t('Enter a model ID')}
               autocomplete="off"
               spellcheck={false}
               aria-invalid={Boolean(errors.model)}
               aria-describedby={errors.model ? 'ai-model-error' : 'ai-model-hint'}
             />
             <Field.Description id="ai-model-hint"
-              >Enter the exact model ID provided by your service.</Field.Description
+              >{$t('Enter the exact model ID provided by your service.')}</Field.Description
             >
-            {#if errors.model}<Field.Error id="ai-model-error">{errors.model}</Field.Error>{/if}
+            {#if errors.model}<Field.Error id="ai-model-error">{$t(errors.model)}</Field.Error>{/if}
           </Field.Field>
         </Field.Group>
         <div class="mt-8 flex flex-wrap items-center gap-3">
           <Button class="max-md:min-h-11" type="submit" disabled={busy || testing || !dirty}
             >{#if busy}<Spinner data-icon="inline-start" />{/if}{busy
-              ? 'Saving…'
-              : 'Save settings'}</Button
+              ? $t('Saving…')
+              : $t('Save settings')}</Button
           >
           <Button
             class="max-md:min-h-11"
@@ -241,26 +250,32 @@
             onclick={() => void testConnection()}
           >
             {#if testing}<Spinner data-icon="inline-start" />{/if}{testing
-              ? 'Testing…'
-              : 'Test connection'}
+              ? $t('Testing…')
+              : $t('Test connection')}
           </Button>
           <span class="text-xs text-muted-foreground" aria-live="polite"
-            >{dirty ? 'Unsaved changes' : ''}</span
+            >{dirty ? $t('Unsaved changes') : ''}</span
           >
         </div>
         <p class="mt-3 text-xs leading-5 text-muted-foreground">
-          Testing sends a short request to your provider and may use a small amount of API credit.
-          It does not save changes.
+          {$t(
+            'Testing sends a short request to your provider and may use a small amount of API credit. It does not save changes.',
+          )}
         </p>
       </form>
     {/if}
     {#if error}<StatusMessage tone="error">{error}</StatusMessage>{/if}
-    {#if !loading && !saved}<Button variant="outline" onclick={() => void load()}>Try again</Button
+    {#if !loading && !saved}<Button variant="outline" onclick={() => void load()}
+        >{$t('Try again')}</Button
       >{/if}
     {#if testing}<p class="mt-3 text-sm text-muted-foreground" role="status">
-        Waiting for the model…
+        {$t('Waiting for the model…')}
       </p>{/if}
-    {#if testResult}<StatusMessage tone="success">{testResult}</StatusMessage>{/if}
-    {#if success}<StatusMessage tone="success">{success}</StatusMessage>{/if}
+    {#if testSeconds !== null}<StatusMessage tone="success"
+        >{$t('Connection successful. Model responded in {seconds} s.', {
+          seconds: testSeconds,
+        })}</StatusMessage
+      >{/if}
+    {#if success}<StatusMessage tone="success">{$t('Settings saved.')}</StatusMessage>{/if}
   </section>
 </div>

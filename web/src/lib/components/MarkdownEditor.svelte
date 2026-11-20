@@ -5,12 +5,17 @@
   } from '@codemirror/state';
   import type { EditorView as CodeMirrorEditorView } from 'codemirror';
   import { onMount } from 'svelte';
+  import { getLocale } from '$lib/locale';
+
+  import { chineseEditorPhrases } from '$lib/messages';
+
+  const { language: uiLanguage, t } = getLocale();
 
   let {
     value = $bindable(),
     disabled = false,
     id,
-    label = 'Markdown editor',
+    label,
     invalid = false,
     describedBy,
     onCancel,
@@ -36,6 +41,7 @@
 
   $effect(() => {
     if (!view) return;
+    view.contentDOM.setAttribute('aria-label', label ?? $t('Markdown editor'));
     view.contentDOM.setAttribute('aria-invalid', String(invalid));
     if (describedBy) view.contentDOM.setAttribute('aria-describedby', describedBy);
     else view.contentDOM.removeAttribute('aria-describedby');
@@ -50,7 +56,7 @@
       } catch {
         if (destroyed) return;
         loading = false;
-        loadError = 'Unable to load the Markdown editor.';
+        loadError = $t('Unable to load the Markdown editor.');
       }
     }
 
@@ -206,12 +212,12 @@
         extensions: [
           keyboardHandlers,
           basicSetup,
+          state.EditorState.phrases.of($uiLanguage === 'zh-CN' ? chineseEditorPhrases : {}),
           markdownModule.markdown(),
           codeLines,
           language.syntaxHighlighting(markdownHighlighting),
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({
-            'aria-label': label,
             autocapitalize: 'sentences',
             id,
             spellcheck: 'true',

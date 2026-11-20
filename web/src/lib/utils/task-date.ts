@@ -1,4 +1,6 @@
 import { getDayOfWeek, parseDate } from '@internationalized/date';
+import type { Language } from '../api/settings';
+import { translate } from '../locale';
 
 export function taskDateShortcuts(today: string) {
   const date = parseDate(today);
@@ -10,11 +12,15 @@ export function taskDateShortcuts(today: string) {
   };
 }
 
-export function targetDateLabel(value: string | null, today: string): string | null {
+export function targetDateLabel(
+  value: string | null,
+  today: string,
+  language: Language = 'en',
+): string | null {
   if (!value) return null;
-  if (value === today) return 'Today';
-  if (value === taskDateShortcuts(today).tomorrow) return 'Tomorrow';
-  return new Intl.DateTimeFormat('en', {
+  if (value === today) return translate(language, 'Today');
+  if (value === taskDateShortcuts(today).tomorrow) return translate(language, 'Tomorrow');
+  return new Intl.DateTimeFormat(language, {
     month: 'short',
     day: 'numeric',
     ...(value.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' as const } : {}),

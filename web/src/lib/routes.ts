@@ -1,5 +1,17 @@
+import type { MessageKey } from './messages';
+
 export type ProtectedRoute = 'home' | 'notes' | 'library' | 'tasks' | 'archive' | 'settings';
 export type AppRoute = ProtectedRoute | 'login';
+
+export const routeLabel = {
+  home: 'Workspace',
+  notes: 'Memos',
+  library: 'Library',
+  tasks: 'Tasks',
+  archive: 'Archive',
+  settings: 'Settings',
+  login: 'Sign in',
+} as const satisfies Record<AppRoute, MessageKey>;
 
 export function routeFromPath(pathname: string): AppRoute {
   if (pathname === '/settings') return 'settings';

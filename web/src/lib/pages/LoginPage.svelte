@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import { onMount } from 'svelte';
 
   import { Button } from '$lib/components/ui/button';
@@ -6,8 +8,9 @@
   import { Input } from '$lib/components/ui/input';
   import { Spinner } from '$lib/components/ui/spinner';
 
-  import { errorMessage } from '../api/client';
   import type { SessionInfo } from '../api/types';
+
+  const { t } = getLocale();
 
   let {
     onLogin,
@@ -28,7 +31,7 @@
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (!username.trim() || !password) {
-      error = 'Enter your username and password.';
+      error = $t('Enter your username and password.');
       return;
     }
 
@@ -37,7 +40,7 @@
     try {
       await onLogin(username.trim(), password);
     } catch (cause) {
-      error = errorMessage(cause, 'Unable to sign in.');
+      error = $t.error(cause, 'Unable to sign in.');
     } finally {
       busy = false;
     }
@@ -46,7 +49,11 @@
 
 <main class="login-page h-full overflow-y-auto bg-background px-6 py-12">
   <div class="mx-auto flex min-h-full w-full max-w-[320px] flex-col justify-center gap-8">
-    <a class="flex items-center gap-2 text-sm font-semibold" href="/" aria-label="Locus Desk home">
+    <a
+      class="flex items-center gap-2 text-sm font-semibold"
+      href="/"
+      aria-label={$t('Locus Desk home')}
+    >
       <span
         aria-hidden="true"
         class="grid size-7 place-items-center rounded-md bg-primary text-primary-foreground">L</span
@@ -56,13 +63,14 @@
     <section aria-labelledby="login-title">
       <form class="login-form flex w-full flex-col gap-4" onsubmit={submit}>
         <div>
-          <h1 class="mb-2 text-xl font-semibold tracking-tight" id="login-title">Sign in</h1>
-          <p class="mb-0 text-sm text-muted-foreground">Access your personal workspace.</p>
+          <h1 class="mb-2 text-xl font-semibold tracking-tight" id="login-title">{$t('Sign in')}</h1
+          >
+          <p class="mb-0 text-sm text-muted-foreground">{$t('Access your personal workspace.')}</p>
         </div>
 
         <Field.Group>
           <Field.Field data-invalid={Boolean(error && !username.trim())}>
-            <Field.Label for="login-username">Username</Field.Label>
+            <Field.Label for="login-username">{$t('Username')}</Field.Label>
             <Input
               aria-invalid={error && !username.trim() ? 'true' : undefined}
               autocomplete="username"
@@ -76,7 +84,7 @@
             />
           </Field.Field>
           <Field.Field data-invalid={Boolean(error && !password)}>
-            <Field.Label for="login-password">Password</Field.Label>
+            <Field.Label for="login-password">{$t('Password')}</Field.Label>
             <Input
               aria-invalid={error && !password ? 'true' : undefined}
               autocomplete="current-password"
@@ -92,7 +100,7 @@
         {#if error}<Field.Error class="login-error">{error}</Field.Error>{/if}
         <Button class="login-button h-11 w-full" disabled={busy} type="submit">
           {#if busy}<Spinner data-icon="inline-start" />{/if}
-          {busy ? 'Signing in…' : 'Sign in'}
+          {busy ? $t('Signing in…') : $t('Sign in')}
         </Button>
       </form>
     </section>

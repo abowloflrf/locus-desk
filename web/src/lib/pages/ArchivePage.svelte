@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import SearchField from '../components/SearchField.svelte';
   import { onMount, tick, untrack } from 'svelte';
 
-  import { errorMessage } from '../api/client';
   import { deleteNote, listNotes, updateNote } from '../api/notes';
   import type { Note, SessionInfo } from '../api/types';
   import type { MemoListView } from '../memo-view';
@@ -28,6 +29,8 @@
     type ListContinuationError,
     type ListLoad,
   } from '../utils/pagination';
+
+  const { t } = getLocale();
 
   let { session, listView }: { session: SessionInfo; listView?: MemoListView } = $props();
 
@@ -117,7 +120,7 @@
       return id === requestId && !signal.aborted;
     } catch (cause) {
       if (id === requestId && !signal.aborted) {
-        const message = errorMessage(cause, 'Unable to load the archive.');
+        const message = $t.error(cause, 'Unable to load the archive.');
         if (load === 'reset' || page === 0) loadError = message;
         else continuationError = { load, message, lastPage };
       }
@@ -155,7 +158,7 @@
       const returnedDuringRequest = notes.some((item) => item.uid === note.uid);
       notes = notes.filter((item) => item.uid !== note.uid);
       if (returnedDuringRequest) total = Math.max(0, total - 1);
-      actionStatus = 'Memo restored.';
+      actionStatus = $t('Memo restored.');
       void loadArchive('refresh');
     } catch (cause) {
       const matchesQuery =
@@ -167,7 +170,7 @@
         );
         total += 1;
       }
-      operationError = errorMessage(cause, 'Unable to restore the memo.');
+      operationError = $t.error(cause, 'Unable to restore the memo.');
       void loadArchive('refresh');
     } finally {
       markBusy(note.uid, false);
@@ -189,13 +192,13 @@
         notes = notes.filter((item) => item.uid !== updated.uid);
         if (wasVisible) {
           total = Math.max(0, total - 1);
-          actionStatus = 'Memo updated and removed from the current view.';
+          actionStatus = $t('Memo updated and removed from the current view.');
           await restoreListFocus(pageElement, focusSnapshot);
         }
       }
       void loadArchive('refresh');
     } catch (cause) {
-      operationError = errorMessage(cause, 'Unable to save the memo.');
+      operationError = $t.error(cause, 'Unable to save the memo.');
       void loadArchive('refresh');
       throw cause;
     } finally {
@@ -216,10 +219,10 @@
       total = Math.max(0, total - 1);
       pendingDelete = null;
       deleteError = null;
-      actionStatus = 'Memo deleted.';
+      actionStatus = $t('Memo deleted.');
       void loadArchive('refresh');
     } catch (cause) {
-      deleteError = errorMessage(cause, 'Unable to delete the memo.');
+      deleteError = $t.error(cause, 'Unable to delete the memo.');
       void loadArchive('refresh');
     } finally {
       deleteBusy = false;
@@ -277,11 +280,11 @@
 <div bind:this={pageElement} class="page archive-page">
   <header class="page-header">
     <div>
-      <h1>Archive</h1>
+      <h1>{$t('Archive')}</h1>
     </div>
     <SearchField
-      label="Search archived memos"
-      placeholder="Search archive"
+      label={$t('Search archived memos')}
+      placeholder={$t('Search archive')}
       value={query}
       oninput={handleSearch}
     />
@@ -292,33 +295,41 @@
     {actionStatus ?? ''}
   </div>
   <div class="list-toolbar">
-    <span>{total} archived {total === 1 ? 'memo' : 'memos'}</span>
-    {#if loading && notes.length > 0}<span aria-live="polite">Updating…</span>{/if}
+    <span
+      >{$t(total === 1 ? '{count} archived memo' : '{count} archived memos', {
+        count: total,
+      })}</span
+    >
+    {#if loading && notes.length > 0}<span aria-live="polite">{$t('Updating…')}</span>{/if}
   </div>
 
   {#if loading && notes.length === 0}
     <div aria-live="polite" class="loading-state flex items-center justify-center gap-2">
       <Spinner />
-      Loading archive…
+      {$t('Loading archive…')}
     </div>
   {:else if loadError}
     <Empty.Root>
       <Empty.Header>
-        <Empty.Title>Archive unavailable</Empty.Title>
+        <Empty.Title>{$t('Archive unavailable')}</Empty.Title>
         <Empty.Description>{loadError}</Empty.Description>
       </Empty.Header>
       <Empty.Content>
-        <Button onclick={() => void loadArchive('reset')} variant="secondary">Try again</Button>
+        <Button onclick={() => void loadArchive('reset')} variant="secondary"
+          >{$t('Try again')}</Button
+        >
       </Empty.Content>
     </Empty.Root>
   {:else if notes.length === 0}
     <Empty.Root>
       <Empty.Header>
-        <Empty.Title>{query ? 'No archived memos found' : 'Nothing archived yet'}</Empty.Title>
+        <Empty.Title
+          >{query ? $t('No archived memos found') : $t('Nothing archived yet')}</Empty.Title
+        >
         <Empty.Description
           >{query
-            ? 'Try another keyword.'
-            : 'Archived memos will stay available here.'}</Empty.Description
+            ? $t('Try another keyword.')
+            : $t('Archived memos will stay available here.')}</Empty.Description
         >
       </Empty.Header>
     </Empty.Root>
@@ -338,19 +349,19 @@
     hasMore={page > 0 && !loadError && notes.length < total}
     {loading}
     {loadingMore}
-    label="Load older memos"
+    label={$t('Load older memos')}
     onLoad={loadArchive}
   />
 </div>
 
 <ConfirmDialog
   busy={deleteBusy}
-  confirmLabel="Delete memo"
+  confirmLabel={$t('Delete memo')}
   error={deleteError}
-  message="This archived memo will be permanently deleted."
+  message={$t('This archived memo will be permanently deleted.')}
   onCancel={cancelDelete}
   onConfirm={confirmDelete}
   onFallbackFocus={focusAfterDelete}
   open={Boolean(pendingDelete)}
-  title="Delete this memo?"
+  title={$t('Delete this memo?')}
 />
