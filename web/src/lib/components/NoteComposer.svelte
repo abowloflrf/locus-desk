@@ -1,16 +1,19 @@
 <script lang="ts">
   import Maximize from '@lucide/svelte/icons/maximize';
-  import { onMount, tick } from 'svelte';
+  import { getLocale } from '$lib/locale';
+
+  import { onMount, tick, untrack } from 'svelte';
   import * as Field from '$lib/components/ui/field';
   import * as InputGroup from '$lib/components/ui/input-group';
   import { Button } from '$lib/components/ui/button';
   import { Spinner } from '$lib/components/ui/spinner';
   import { cn } from '$lib/utils';
 
-  import { errorMessage } from '../api/client';
   import type { Note } from '../api/types';
   import { getMemoDrafts, newMemoDraftKey } from '../memo-drafts';
   import { isPlainLinkClick, newMemoPath } from '../routes';
+
+  const { t } = getLocale();
 
   let {
     focusOnOpen = false,
@@ -23,6 +26,7 @@
   } = $props();
 
   const drafts = getMemoDrafts();
+  const editor = untrack(() => drafts?.editor(newMemoDraftKey));
   let standaloneContent = $state('');
   const content = $derived(drafts ? (drafts.read(newMemoDraftKey) ?? '') : standaloneContent);
   let submitting = $state(false);
@@ -37,8 +41,34 @@
       if (focusOnOpen && document.activeElement === document.body) {
         textarea?.focus({ preventScroll: true });
       }
+      const snapshot = editor?.read();
+      if (textarea && snapshot?.doc === textarea.value) {
+        const { anchor, head } = snapshot.selection.ranges[snapshot.selection.main];
+        textarea.setSelectionRange(
+          Math.min(anchor, head),
+          Math.max(anchor, head),
+          head < anchor ? 'backward' : 'forward',
+        );
+      }
     });
   });
+
+  function rememberSelection(): void {
+    if (!textarea || !editor) return;
+    const { value, selectionStart, selectionEnd, selectionDirection } = textarea;
+    const backward = selectionDirection === 'backward';
+    const anchor = backward ? selectionEnd : selectionStart;
+    const head = backward ? selectionStart : selectionEnd;
+    const snapshot = editor.read();
+    const sameDoc = snapshot?.doc === value;
+    const range = sameDoc ? snapshot.selection.ranges[snapshot.selection.main] : undefined;
+    if (range?.anchor === anchor && range.head === head) return;
+    editor.write({
+      doc: value,
+      selection: { ranges: [{ anchor, head }], main: 0 },
+      history: sameDoc ? snapshot.history : undefined,
+    });
+  }
 
   function updateContent(value: string): void {
     if (drafts) drafts.write(newMemoDraftKey, value || null);
@@ -50,7 +80,7 @@
     const submittedContent = content;
     const trimmed = content.trim();
     if (!trimmed) {
-      error = 'Write something before saving.';
+      error = $t('Write something before saving.');
       textarea?.focus();
       return;
     }
@@ -65,7 +95,7 @@
         if (content === submittedContent) updateContent('');
       }
     } catch (cause) {
-      error = errorMessage(cause, 'Unable to save the memo.');
+      error = $t.error(cause, 'Unable to save the memo.');
     } finally {
       submitting = false;
       await tick();
@@ -90,9 +120,9 @@
 </script>
 
 <section class="note-composer mb-3" aria-labelledby="composer-title">
-  <h2 class="sr-only" id="composer-title">Create a memo</h2>
+  <h2 class="sr-only" id="composer-title">{$t('Create a memo')}</h2>
   <Field.Field data-invalid={Boolean(error)}>
-    <Field.Label class="sr-only" for="note-composer-input">Memo content</Field.Label>
+    <Field.Label class="sr-only" for="note-composer-input">{$t('Memo content')}</Field.Label>
     <InputGroup.Root variant="quiet">
       <InputGroup.Textarea
         aria-describedby={error ? 'composer-error' : undefined}
@@ -104,26 +134,27 @@
         id="note-composer-input"
         oninput={resizeTextarea}
         onkeydown={handleKeydown}
-        placeholder="Write a quick memo…"
+        placeholder={$t('Write a quick memo…')}
         rows={2}
       />
       <InputGroup.Addon align="block-end" class={cn(!showActions && !onFocusEdit && 'hidden')}>
         {#if onFocusEdit}
           <Button
-            aria-label="Focus edit new memo"
+            aria-label={$t('Focus edit new memo')}
             class="min-h-11 md:min-h-0 pointer-coarse:min-h-11"
             disabled={busy}
             href={newMemoPath}
             onclick={(event) => {
               if (busy || !isPlainLinkClick(event)) return;
               event.preventDefault();
+              rememberSelection();
               onFocusEdit?.();
             }}
             size="sm"
             variant="ghost"
           >
             <Maximize data-icon="inline-start" aria-hidden="true" />
-            Focus edit
+            {$t('Focus edit')}
           </Button>
         {/if}
         <InputGroup.Button
@@ -134,7 +165,7 @@
           variant="default"
         >
           {#if busy}<Spinner data-icon="inline-start" />{/if}
-          {busy ? 'Saving…' : 'Save'}
+          {busy ? $t('Saving…') : $t('Save')}
         </InputGroup.Button>
       </InputGroup.Addon>
     </InputGroup.Root>

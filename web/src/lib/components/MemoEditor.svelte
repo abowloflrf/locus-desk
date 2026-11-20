@@ -1,15 +1,18 @@
 <script lang="ts">
   import Maximize from '@lucide/svelte/icons/maximize';
   import { onDestroy, untrack } from 'svelte';
-  import { errorMessage } from '../api/client';
   import type { Note } from '../api/types';
+  import { getLocale, type UiError } from '../locale';
   import { getMemoDrafts, newMemoDraftKey } from '../memo-drafts';
   import { isPlainLinkClick, pathForMemoEditor } from '../routes';
   import { cn } from '../utils';
   import MarkdownEditor from './MarkdownEditor.svelte';
+  import ConfirmDialog from './ConfirmDialog.svelte';
   import { Button } from './ui/button';
   import * as Field from './ui/field';
   import { Spinner } from './ui/spinner';
+
+  const { t } = getLocale();
 
   let {
     note,
@@ -31,12 +34,16 @@
 
   const drafts = getMemoDrafts();
   const draftKey = untrack(() => note?.uid ?? newMemoDraftKey);
+  const editor = untrack(() => drafts?.editor(draftKey));
   const editorId = untrack(() => (note ? `edit-note-${draftKey}` : 'new-memo-editor'));
   let draft = $state(untrack(() => drafts?.read(draftKey) ?? note?.content ?? ''));
   let submitting = $state(false);
-  let error = $state<string | null>(null);
+  let error = $state<UiError | null>(null);
+  let confirmDiscard = $state(false);
+  let keepSnapshot = true;
   let disposed = false;
   const saving = $derived(busy || submitting || drafts?.isSaving(draftKey) === true);
+  const dirty = $derived(draft !== (note?.content ?? ''));
 
   onDestroy(() => (disposed = true));
 
@@ -46,16 +53,22 @@
   }
 
   function exit(): void {
-    if (saving) return;
-    if (!expanded) drafts?.write(draftKey, null);
-    onExit();
+    if (!saving) onExit();
+  }
+
+  function discard(): void {
+    confirmDiscard = false;
+    keepSnapshot = false;
+    editor?.clear();
+    drafts?.write(draftKey, null);
+    exit();
   }
 
   async function save(): Promise<void> {
     if (saving) return;
     const submitted = draft;
     if (!submitted.trim()) {
-      error = 'A memo cannot be empty.';
+      error = { cause: null, fallback: 'A memo cannot be empty.' };
       return;
     }
 
@@ -64,9 +77,13 @@
     try {
       if (drafts) await drafts.save(draftKey, submitted, () => onSave(submitted));
       else await onSave(submitted);
-      if (!disposed) onSaved();
+      if (!disposed) {
+        keepSnapshot = false;
+        editor?.clear();
+        onSaved();
+      }
     } catch (cause) {
-      error = errorMessage(cause, 'Unable to save the memo.');
+      error = { cause, fallback: 'Unable to save the memo.' };
     } finally {
       submitting = false;
     }
@@ -78,14 +95,21 @@
     disabled={saving}
     {expanded}
     id={editorId}
-    label={note ? 'Edit memo' : 'Memo content'}
+    label={$t(note ? 'Edit memo' : 'Memo content')}
     invalid={Boolean(error)}
     describedBy={error ? `${editorId}-error` : undefined}
     onCancel={exit}
     onSave={() => void save()}
+    getSnapshot={editor?.read}
+    onSnapshot={editor &&
+      ((snapshot) => {
+        if (keepSnapshot) editor.write(snapshot);
+      })}
     bind:value={() => draft, updateDraft}
   />
-  {#if error}<Field.Error class="mt-2" id={`${editorId}-error`}>{error}</Field.Error>{/if}
+  {#if error}<Field.Error class="mt-2" id={`${editorId}-error`}>
+      {$t.error(error.cause, error.fallback)}
+    </Field.Error>{/if}
   <div class="inline-form-actions mt-2">
     {#if onFocusEdit}
       <Button
@@ -100,17 +124,37 @@
         variant="ghost"
       >
         <Maximize data-icon="inline-start" aria-hidden="true" />
-        Focus edit
+        {$t('Focus edit')}
       </Button>
     {/if}
-    {#if !expanded}<Button disabled={saving} onclick={exit} variant="secondary">Cancel</Button>{/if}
+    {#if !expanded}
+      <Button
+        disabled={saving}
+        onclick={() => {
+          if (dirty) confirmDiscard = true;
+          else exit();
+        }}
+        variant="secondary">{$t(dirty ? 'Discard draft' : 'Cancel')}</Button
+      >
+    {/if}
     <Button
       class={expanded ? 'min-h-11 md:min-h-0 pointer-coarse:min-h-11' : undefined}
       disabled={saving || !draft.trim()}
       onclick={() => void save()}
     >
       {#if saving}<Spinner data-icon="inline-start" />{/if}
-      {saving ? 'Saving…' : 'Save'}
+      {$t(saving ? 'Saving…' : 'Save')}
     </Button>
   </div>
 </div>
+
+{#if !expanded}
+  <ConfirmDialog
+    open={confirmDiscard}
+    title={$t('Discard this draft?')}
+    message={$t('Your unsaved changes will be lost.')}
+    confirmLabel={$t('Discard draft')}
+    onCancel={() => (confirmDiscard = false)}
+    onConfirm={discard}
+  />
+{/if}

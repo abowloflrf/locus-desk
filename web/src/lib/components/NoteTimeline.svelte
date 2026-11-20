@@ -1,8 +1,13 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import Pin from '@lucide/svelte/icons/pin';
   import type { Note } from '../api/types';
+  import type { OpenMemo } from '../routes';
   import { groupNotesByMonth, sortNotesByCreatedAt } from '../utils/date';
   import NoteItem from './NoteItem.svelte';
+
+  const { language, t } = getLocale();
 
   let {
     notes,
@@ -27,7 +32,7 @@
     onArchive?: (note: Note) => Promise<void>;
     onRestore?: (note: Note) => Promise<void>;
     onDelete: (note: Note) => void;
-    onOpenMemo?: (uid: string, editing?: boolean) => void;
+    onOpenMemo?: OpenMemo;
     resumeEditUid?: string;
     onTag?: (tag: string) => void;
   } = $props();
@@ -37,6 +42,7 @@
     groupNotesByMonth(
       notes.filter((note) => !note.pinned),
       timeZone,
+      $language,
     ),
   );
 </script>
@@ -45,7 +51,7 @@
   {#if pinnedNotes.length > 0}
     <section class="note-day pinned-notes" aria-labelledby={`pinned-${mode}`}>
       <h2 class="pinned-heading" id={`pinned-${mode}`}>
-        <Pin size={14} aria-hidden="true" />Pinned
+        <Pin size={14} aria-hidden="true" />{$t('Pinned')}
       </h2>
       <div class="note-day-list">
         {#each pinnedNotes as note (note.uid)}

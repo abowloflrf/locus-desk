@@ -19,7 +19,5 @@ export function restoreMemoListPosition(
   view.focusUid = undefined;
   if (document.activeElement?.id !== 'main-content') return;
   const row = root?.querySelector(`[data-focus-uid="${CSS.escape(uid)}"]`);
-  row
-    ?.querySelector<HTMLElement>('[aria-label="More memo actions"]')
-    ?.focus({ preventScroll: true });
+  row?.querySelector<HTMLElement>('button[aria-haspopup="menu"]')?.focus({ preventScroll: true });
 }

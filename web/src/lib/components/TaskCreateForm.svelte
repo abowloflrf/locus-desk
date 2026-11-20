@@ -1,14 +1,17 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import { tick } from 'svelte';
   import Plus from '@lucide/svelte/icons/plus';
   import Flag from '@lucide/svelte/icons/flag';
   import type { CreateTaskRequest, TaskPriority, UpdateTaskRequest } from '../api/types';
-  import { errorMessage } from '../api/client';
   import { targetDateLabel } from '../utils/task-date';
   import TaskProperties from './TaskProperties.svelte';
   import * as Field from './ui/field';
   import * as InputGroup from './ui/input-group';
   import { Spinner } from './ui/spinner';
+
+  const { language, t } = getLocale();
 
   let {
     mode,
@@ -35,7 +38,7 @@
     event?.preventDefault();
     if (formBusy) return;
     if (!title.trim()) {
-      error = 'Enter a task title.';
+      error = $t('Enter a task title.');
       return;
     }
     error = null;
@@ -47,7 +50,7 @@
       dueDate = null;
       propertiesOpen = false;
     } catch (cause) {
-      error = errorMessage(cause, 'Unable to add the task.');
+      error = $t.error(cause, 'Unable to add the task.');
     } finally {
       submitting = false;
       await tick();
@@ -63,14 +66,14 @@
 
 <form class="task-create" onsubmit={submit}>
   <Field.Field class="gap-2" data-invalid={Boolean(error)}>
-    <Field.Label class="sr-only" for={`new-task-${mode}`}>Task title</Field.Label>
+    <Field.Label class="sr-only" for={`new-task-${mode}`}>{$t('Task title')}</Field.Label>
     <InputGroup.Root variant="task">
       <InputGroup.Addon><Plus /></InputGroup.Addon>
       <InputGroup.Input
         bind:ref={titleInput}
         bind:value={title}
         id={`new-task-${mode}`}
-        placeholder="Add a task…"
+        placeholder={$t('Add a task…')}
         autocomplete="off"
         maxlength={500}
         disabled={formBusy}
@@ -90,26 +93,26 @@
           {priority}
           busy={formBusy}
           bind:open={propertiesOpen}
-          label="New task options"
+          label={$t('New task options')}
           onChange={changeProperties}
         />
         {#if title.trim() || formBusy}
           <InputGroup.Button type="submit" size="sm" variant="default" disabled={formBusy}
             >{#if formBusy}<Spinner data-icon="inline-start" />{/if}{formBusy
-              ? 'Adding…'
-              : 'Add'}</InputGroup.Button
+              ? $t('Adding…')
+              : $t('Add')}</InputGroup.Button
           >
         {/if}
       </InputGroup.Addon>
     </InputGroup.Root>
     {#if dueDate || priority === 1}
       <div class="creation-metadata">
-        {#if dueDate}<span>{targetDateLabel(dueDate, today)}</span>{/if}
+        {#if dueDate}<span>{targetDateLabel(dueDate, today, $language)}</span>{/if}
         {#if priority === 1}<span
             class="priority-marker"
             role="img"
-            aria-label="High priority"
-            title="High priority"><Flag /></span
+            aria-label={$t('High priority')}
+            title={$t('High priority')}><Flag /></span
           >{/if}
       </div>
     {/if}

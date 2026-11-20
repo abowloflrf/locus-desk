@@ -5,17 +5,25 @@
   } from '@codemirror/state';
   import type { EditorView as CodeMirrorEditorView } from 'codemirror';
   import { onMount } from 'svelte';
+  import { getLocale } from '$lib/locale';
+
+  import { chineseEditorPhrases } from '$lib/messages';
+  import type { MemoEditorSnapshot } from '../memo-drafts';
+
+  const { language: uiLanguage, t } = getLocale();
 
   let {
     value = $bindable(),
     disabled = false,
     expanded = false,
     id,
-    label = 'Markdown editor',
+    label,
     invalid = false,
     describedBy,
     onCancel,
     onSave,
+    getSnapshot,
+    onSnapshot,
   }: {
     value: string;
     disabled?: boolean;
@@ -26,6 +34,8 @@
     describedBy?: string;
     onCancel: () => void;
     onSave: () => void;
+    getSnapshot?: () => MemoEditorSnapshot | undefined;
+    onSnapshot?: (snapshot: MemoEditorSnapshot) => void;
   } = $props();
 
   let host = $state<HTMLDivElement | null>(null);
@@ -38,6 +48,7 @@
 
   $effect(() => {
     if (!view) return;
+    view.contentDOM.setAttribute('aria-label', label ?? $t('Markdown editor'));
     view.contentDOM.setAttribute('aria-invalid', String(invalid));
     if (describedBy) view.contentDOM.setAttribute('aria-describedby', describedBy);
     else view.contentDOM.removeAttribute('aria-describedby');
@@ -45,6 +56,8 @@
 
   onMount(() => {
     let destroyed = false;
+    let captureSnapshot: (() => MemoEditorSnapshot) | undefined;
+    const saveSnapshot = onSnapshot;
 
     async function setup(): Promise<void> {
       try {
@@ -52,19 +65,21 @@
       } catch {
         if (destroyed) return;
         loading = false;
-        loadError = 'Unable to load the Markdown editor.';
+        loadError = $t('Unable to load the Markdown editor.');
       }
     }
 
     async function createEditor(): Promise<void> {
-      const [core, markdownModule, state, language, highlight, editorView] = await Promise.all([
-        import('codemirror'),
-        import('@codemirror/lang-markdown'),
-        import('@codemirror/state'),
-        import('@codemirror/language'),
-        import('@lezer/highlight'),
-        import('@codemirror/view'),
-      ]);
+      const [core, markdownModule, state, language, highlight, editorView, commands] =
+        await Promise.all([
+          import('codemirror'),
+          import('@codemirror/lang-markdown'),
+          import('@codemirror/state'),
+          import('@codemirror/language'),
+          import('@lezer/highlight'),
+          import('@codemirror/view'),
+          import('@codemirror/commands'),
+        ]);
       if (destroyed || !host) return;
 
       const { EditorView, basicSetup } = core;
@@ -203,37 +218,53 @@
 
       editableCompartment = compartment;
       editableExtension = (editable) => EditorView.editable.of(editable);
-      view = new EditorView({
-        doc: value,
+      const extensions = [
+        keyboardHandlers,
+        basicSetup,
+        state.EditorState.phrases.of($uiLanguage === 'zh-CN' ? chineseEditorPhrases : {}),
+        markdownModule.markdown(),
+        codeLines,
+        language.syntaxHighlighting(markdownHighlighting),
+        EditorView.lineWrapping,
+        EditorView.contentAttributes.of({
+          autocapitalize: 'sentences',
+          id,
+          spellcheck: 'true',
+        }),
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged) value = update.state.doc.toString();
+        }),
+        compartment.of(EditorView.editable.of(!disabled)),
+        editorTheme,
+      ];
+      const fields = { history: commands.historyField };
+      const snapshot = getSnapshot?.();
+      const restored = snapshot?.doc === value;
+      const editor = new EditorView({
         parent: host,
-        extensions: [
-          keyboardHandlers,
-          basicSetup,
-          markdownModule.markdown(),
-          codeLines,
-          language.syntaxHighlighting(markdownHighlighting),
-          EditorView.lineWrapping,
-          EditorView.contentAttributes.of({
-            'aria-label': label,
-            autocapitalize: 'sentences',
-            id,
-            spellcheck: 'true',
-          }),
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged) value = update.state.doc.toString();
-          }),
-          compartment.of(EditorView.editable.of(!disabled)),
-          editorTheme,
-        ],
+        state: restored
+          ? state.EditorState.fromJSON(
+              snapshot,
+              { extensions },
+              snapshot.history === undefined ? undefined : fields,
+            )
+          : state.EditorState.create({
+              doc: value,
+              selection: { anchor: value.length },
+              extensions,
+            }),
       });
+      if (saveSnapshot) captureSnapshot = () => editor.state.toJSON(fields);
+      view = editor;
       loading = false;
-      view.dispatch({ selection: { anchor: view.state.doc.length } });
-      view.focus();
+      if (restored) editor.dispatch({ scrollIntoView: true });
+      editor.focus();
     }
 
     void setup();
     return () => {
       destroyed = true;
+      if (captureSnapshot) saveSnapshot?.(captureSnapshot());
       view?.destroy();
       view = null;
       editableCompartment = null;

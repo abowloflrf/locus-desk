@@ -1,3 +1,4 @@
+import { redo, undo } from '@codemirror/commands';
 import { EditorView } from 'codemirror';
 import { mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +8,7 @@ import { getSession, login, logout } from './lib/api/auth';
 import { ApiClientError } from './lib/api/client';
 import { listLibraryItems } from './lib/api/library';
 import { createNote, getNote, listNotes, listTags, updateNote } from './lib/api/notes';
+import { getAiSettings, getGeneralSettings, saveGeneralSettings } from './lib/api/settings';
 import { listTasks } from './lib/api/tasks';
 import type { Note, SessionInfo } from './lib/api/types';
 
@@ -42,11 +44,18 @@ vi.mock('./lib/api/tasks', () => ({
   updateTask: vi.fn(),
 }));
 
+vi.mock('./lib/api/settings', () => ({
+  getAiSettings: vi.fn(),
+  getGeneralSettings: vi.fn(),
+  saveGeneralSettings: vi.fn(),
+}));
+
 const oldSession = session('old-owner', '2026-08-23');
 const newSession = session('new-owner', '2026-08-24');
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
+  localStorage.removeItem('locus.language');
   vi.stubGlobal(
     'matchMedia',
     vi.fn(
@@ -67,6 +76,8 @@ beforeEach(() => {
   vi.mocked(listLibraryItems).mockResolvedValue({ items: [], page: 1, pageSize: 30, total: 0 });
   vi.mocked(listTags).mockResolvedValue({ items: [] });
   vi.mocked(listTasks).mockResolvedValue({ items: [] });
+  vi.mocked(getGeneralSettings).mockResolvedValue({ language: 'en' });
+  vi.mocked(getAiSettings).mockResolvedValue({ baseUrl: '', model: '', hasApiKey: false });
   vi.mocked(login).mockResolvedValue(newSession);
   vi.mocked(logout).mockResolvedValue();
 });
@@ -75,6 +86,77 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   document.body.replaceChildren();
+});
+
+describe('App language preference', () => {
+  it('updates the mounted interface after saving and restores the account language on reload', async () => {
+    window.history.replaceState({}, '', '/settings');
+    vi.mocked(getSession).mockResolvedValue(oldSession);
+    const save = deferred<{ language: 'zh-CN' }>();
+    vi.mocked(saveGeneralSettings).mockReturnValueOnce(save.promise);
+    const { component, target } = mountApp();
+
+    try {
+      await vi.waitFor(() => expect(target.querySelector('#ai-model')).not.toBeNull());
+      const model = target.querySelector<HTMLInputElement>('#ai-model')!;
+      const chinese = target.querySelector<HTMLButtonElement>('button[lang="zh-CN"]')!;
+      model.value = 'unsaved-model';
+      model.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
+      chinese.focus();
+      chinese.click();
+      await vi.waitFor(() =>
+        expect(saveGeneralSettings).toHaveBeenCalledWith(
+          { language: 'zh-CN' },
+          expect.any(AbortSignal),
+        ),
+      );
+      expect(document.documentElement.lang).toBe('en');
+      expect(getGeneralSettings).toHaveBeenCalledOnce();
+
+      save.resolve({ language: 'zh-CN' });
+      await vi.waitFor(() => expect(document.title).toBe('设置 · Locus Desk'));
+      expect(document.documentElement.lang).toBe('zh-CN');
+      expect(target.querySelector('a[href="/notes"]')?.textContent).toContain('备忘录');
+      expect(target.textContent).toContain('语言已保存。');
+      expect(target.querySelector('#ai-model')).toBe(model);
+      expect(model.value).toBe('unsaved-model');
+      expect(document.activeElement).toBe(chinese);
+    } finally {
+      await unmount(component);
+    }
+
+    localStorage.removeItem('locus.language');
+    window.history.replaceState({}, '', '/notes');
+    vi.mocked(getGeneralSettings).mockResolvedValue({ language: 'zh-CN' });
+    vi.mocked(listNotes).mockResolvedValue({
+      items: [
+        {
+          uid: 'saved-memo',
+          content: 'A saved memo',
+          createdAt: '2026-08-23T16:30:00.000Z',
+          updatedAt: '2026-08-23T16:30:00.000Z',
+          pinned: false,
+          status: 'ACTIVE',
+          tags: [],
+        },
+      ],
+      page: 1,
+      pageSize: 30,
+      total: 1,
+    });
+    const reloaded = mountApp();
+    try {
+      await vi.waitFor(() => expect(reloaded.target.textContent).toContain('A saved memo'));
+      expect(document.documentElement.lang).toBe('zh-CN');
+      expect(document.title).toBe('备忘录 · Locus Desk');
+      expect(reloaded.target.querySelector('input[placeholder="搜索备忘录"]')).not.toBeNull();
+      expect(reloaded.target.textContent).toContain('2026年8月');
+      expect(reloaded.target.querySelector('time')?.textContent).toBe('8月24日 · 00:30');
+    } finally {
+      await unmount(reloaded.component);
+    }
+  });
 });
 
 describe('App session generations', () => {
@@ -444,6 +526,7 @@ describe('Memo focus editing', () => {
       compose()!.value = drafted;
       compose()!.dispatchEvent(new Event('input', { bubbles: true }));
       await tick();
+      compose()!.setSelectionRange(2, 7, 'backward');
       focusEdit();
 
       const editor = await getMemoEditor(target);
@@ -451,6 +534,7 @@ describe('Memo focus editing', () => {
       expect(target.querySelector('.sidebar, .note-composer, .note-timeline')).toBeNull();
       expect(document.activeElement).toBe(editor.contentDOM);
       expect(editor.state.doc.toString()).toBe(drafted);
+      expect(editor.state.selection.main).toMatchObject({ anchor: 7, head: 2 });
       editor.contentDOM.dispatchEvent(
         new KeyboardEvent('keydown', {
           key: 'Enter',
@@ -463,15 +547,22 @@ describe('Memo focus editing', () => {
       expect(createNote).not.toHaveBeenCalled();
 
       replaceMemoContent(editor, submitted);
+      editor.dispatch({ selection: { anchor: 5, head: 9 } });
       editor.contentDOM.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
       );
       await vi.waitFor(() => {
         expect(compose()?.value).toBe(submitted);
         expect(document.activeElement).toBe(compose());
+        expect(compose()?.selectionStart).toBe(5);
+        expect(compose()?.selectionEnd).toBe(9);
       });
       focusEdit();
       const resumed = await getMemoEditor(target);
+      expect(resumed.state.doc.toString()).toBe(submitted);
+      expect(resumed.state.selection.main).toMatchObject({ anchor: 5, head: 9 });
+      expect(undo(resumed)).toBe(true);
+      expect(redo(resumed)).toBe(true);
       expect(resumed.state.doc.toString()).toBe(submitted);
       resumed.contentDOM.dispatchEvent(
         new KeyboardEvent('keydown', {
@@ -524,23 +615,46 @@ describe('Memo focus editing', () => {
         return action!;
       });
       edit.click();
-      replaceMemoContent(await getMemoEditor(target), 'Draft from inline');
+      const initial = await getMemoEditor(target);
+      replaceMemoContent(initial, 'Draft from inline');
+      initial.dispatch({ selection: { anchor: 4, head: 8 } });
       focusEdit();
 
       await vi.waitFor(() => expect(target.querySelector('.archive-page')).toBeNull());
       const focused = await getMemoEditor(target);
       expect(focused.state.doc.toString()).toBe('Draft from inline');
+      expect(focused.state.selection.main).toMatchObject({ anchor: 4, head: 8 });
+      expect(undo(focused)).toBe(true);
+      expect(focused.state.doc.toString()).toBe(note.content);
+      expect(redo(focused)).toBe(true);
+      expect(focused.state.doc.toString()).toBe('Draft from inline');
       const submitted = 'Draft continued in focus';
       replaceMemoContent(focused, submitted);
+      focused.dispatch({ selection: { anchor: 11 } });
       target.querySelector<HTMLButtonElement>('.note-edit-form button:last-child')!.click();
       await vi.waitFor(() => expect(target.textContent).toContain('Connection lost'));
       expect(focused.state.doc.toString()).toBe(submitted);
-      target.querySelector<HTMLAnchorElement>('main a[href="/archive"]')!.click();
+      focused.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
 
       await vi.waitFor(() => expect(target.querySelector('.archive-page')).not.toBeNull());
       const inline = await getMemoEditor(target);
       expect(inline.state.doc.toString()).toBe(submitted);
+      expect(inline.state.selection.main.head).toBe(11);
       expect(document.activeElement).toBe(inline.contentDOM);
+      inline.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      const resumeDraft = await vi.waitFor(() => {
+        const button = [...target.querySelectorAll('button')].find(
+          (item) => item.textContent?.trim() === 'Resume draft',
+        );
+        expect(button).toBeDefined();
+        return button!;
+      });
+      resumeDraft.click();
+      expect((await getMemoEditor(target)).state.doc.toString()).toBe(submitted);
       focusEdit();
       await vi.waitFor(() => expect(target.querySelector('.archive-page')).toBeNull());
       await getMemoEditor(target);
@@ -554,6 +668,57 @@ describe('Memo focus editing', () => {
       });
       expect(updateNote).toHaveBeenCalledTimes(2);
       expect(updateNote).toHaveBeenLastCalledWith(note.uid, { content: submitted });
+    } finally {
+      await unmount(component);
+    }
+  });
+
+  it('opens focus editing from the localized menu and requires confirmation to discard the draft', async () => {
+    window.history.replaceState({}, '', '/archive');
+    vi.mocked(getSession).mockResolvedValue(session('focus-menu-language', '2026-08-23'));
+    vi.mocked(getGeneralSettings).mockResolvedValue({ language: 'zh-CN' });
+    vi.mocked(getNote).mockResolvedValue(note);
+    vi.mocked(listNotes).mockResolvedValue({ items: [note], page: 1, pageSize: 30, total: 1 });
+    const { component, target } = mountApp();
+    const getMore = () => target.querySelector<HTMLButtonElement>('[aria-label="更多备忘录操作"]');
+    const getButton = (root: ParentNode, name: string) =>
+      [...root.querySelectorAll('button')].find((button) => button.textContent?.trim() === name);
+
+    try {
+      await vi.waitFor(() => expect(getMore()).not.toBeNull());
+      getMore()!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+      const focusEdit = await vi.waitFor(() => {
+        const item = document.querySelector<HTMLAnchorElement>(
+          `a[role="menuitem"][href="/notes/${note.uid}/edit"]`,
+        );
+        expect(item?.textContent).toContain('聚焦编辑');
+        return item!;
+      });
+      focusEdit.click();
+      const editor = await getMemoEditor(target);
+      expect(document.title).toBe('编辑备忘录 · Locus Desk');
+      expect(target.querySelector('main a[href="/archive"]')?.textContent).toContain('返回归档');
+      replaceMemoContent(editor, 'Unsaved changes');
+      editor.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      await vi.waitFor(() => expect(document.activeElement).toBe(getMore()));
+      expect(target.querySelector('.cm-editor')).toBeNull();
+      getButton(target, '继续编辑草稿')!.click();
+      await getMemoEditor(target);
+      getButton(target, '丢弃草稿')!.click();
+      const dialog = await vi.waitFor(() => {
+        const node = document.querySelector('[role="alertdialog"]');
+        expect(node?.textContent).toContain('丢弃这份草稿？');
+        return node!;
+      });
+      getButton(dialog, '丢弃草稿')!.click();
+      await vi.waitFor(() => expect(document.activeElement).toBe(getMore()));
+      expect(getButton(target, '继续编辑草稿')).toBeUndefined();
+      expect(target.querySelector('.note-preview')?.textContent).toContain(note.content);
+      expect(updateNote).not.toHaveBeenCalled();
     } finally {
       await unmount(component);
     }

@@ -2,9 +2,10 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import { onMount, untrack } from 'svelte';
 
-  import { ApiClientError, errorMessage } from '../api/client';
+  import { ApiClientError } from '../api/client';
   import { createNote, getNote, updateNote } from '../api/notes';
   import type { Note, SessionInfo } from '../api/types';
+  import { getLocale, type UiError } from '../locale';
   import { newMemoDraftKey, provideMemoDrafts } from '../memo-drafts';
   import MarkdownContent from '../components/MarkdownContent.svelte';
   import MemoEditor from '../components/MemoEditor.svelte';
@@ -14,6 +15,8 @@
   import { isPlainLinkClick, pathForRoute, type MemoListRoute } from '../routes';
   import { formatNoteTimestamp } from '../utils/date';
   import { cn } from '../utils';
+
+  const { t, language } = getLocale();
 
   let {
     uid,
@@ -31,7 +34,7 @@
 
   let note = $state<Note | null>(null);
   let loading = $state(untrack(() => Boolean(uid)));
-  let error = $state<{ message: string; retry: boolean } | null>(null);
+  let error = $state<(UiError & { retry: boolean }) | null>(null);
   const controller = new AbortController();
   const drafts = provideMemoDrafts(() => session);
   const saving = $derived(editing && drafts.isSaving(uid ?? newMemoDraftKey));
@@ -60,7 +63,8 @@
       if (controller.signal.aborted) return;
       const missing = cause instanceof ApiClientError && cause.status === 404;
       error = {
-        message: missing ? 'Memo not found.' : errorMessage(cause, 'Unable to load this memo.'),
+        cause: missing ? null : cause,
+        fallback: missing ? 'Memo not found.' : 'Unable to load this memo.',
         retry: !missing,
       };
     } finally {
@@ -77,7 +81,14 @@
 
 <svelte:window
   onkeydown={(event) => {
-    if (event.defaultPrevented || event.isComposing || event.key !== 'Escape' || saving) return;
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.repeat ||
+      event.key !== 'Escape' ||
+      saving
+    )
+      return;
     event.preventDefault();
     onBack(backRoute);
   }}
@@ -86,11 +97,13 @@
 <div
   class={cn(
     'page pb-[calc(2rem+env(safe-area-inset-bottom))]',
-    editing && 'flex h-full min-h-[260px] flex-col',
+    editing ? 'flex h-full min-h-[260px] flex-col' : 'max-w-[48rem] pt-0',
   )}
 >
   <header
-    class={cn('mb-6', editing && 'flex shrink-0 flex-wrap items-center justify-between gap-2')}
+    class={editing
+      ? 'mb-6 flex shrink-0 flex-wrap items-center justify-between gap-2'
+      : 'sticky top-0 z-10 mb-4 bg-background pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2'}
   >
     <Button
       class="min-h-11 md:min-h-0 pointer-coarse:min-h-11 -ml-2"
@@ -104,20 +117,20 @@
       variant="ghost"
     >
       <ArrowLeft data-icon="inline-start" aria-hidden="true" />
-      {backLabel}
+      {$t(backLabel)}
     </Button>
-    {#if editing}<h1 class="text-base font-semibold">{uid ? 'Edit memo' : 'New memo'}</h1>{/if}
+    {#if editing}<h1 class="text-base font-semibold">{$t(uid ? 'Edit memo' : 'New memo')}</h1>{/if}
   </header>
 
   {#if loading}
     <div class="loading-state flex items-center justify-center gap-2" role="status">
       <Spinner />
-      Loading memo…
+      {$t('Loading memo…')}
     </div>
   {:else if error}
-    <StatusMessage tone="error">{error.message}</StatusMessage>
+    <StatusMessage tone="error">{$t.error(error.cause, error.fallback)}</StatusMessage>
     {#if error.retry && uid}
-      <Button onclick={() => uid && void load(uid)} variant="secondary">Try again</Button>
+      <Button onclick={() => uid && void load(uid)} variant="secondary">{$t('Try again')}</Button>
     {/if}
   {:else if editing}
     <MemoEditor
@@ -128,9 +141,9 @@
       onSaved={() => onBack(backRoute, true)}
     />
   {:else if note}
-    <article aria-label="Memo" class="grid min-w-0 gap-4">
+    <article aria-label={$t('Memo')} class="grid min-w-0 gap-4">
       <time class="font-mono text-xs text-muted-foreground" datetime={note.createdAt}>
-        {formatNoteTimestamp(note.createdAt, session.workspace.timezone)}
+        {formatNoteTimestamp(note.createdAt, session.workspace.timezone, $language)}
       </time>
       <MarkdownContent content={note.content} resolveRelativeUrls />
     </article>

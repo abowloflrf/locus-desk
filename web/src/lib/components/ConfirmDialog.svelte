@@ -1,13 +1,17 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import * as AlertDialog from '$lib/components/ui/alert-dialog';
   import { Spinner } from '$lib/components/ui/spinner';
   import * as Field from '$lib/components/ui/field';
+
+  const { t } = getLocale();
 
   let {
     open,
     title,
     message,
-    confirmLabel = 'Confirm',
+    confirmLabel,
     busy = false,
     error = null,
     onConfirm,
@@ -58,10 +62,10 @@
       {/if}
     </AlertDialog.Header>
     <AlertDialog.Footer>
-      <AlertDialog.Cancel disabled={busy}>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Cancel disabled={busy}>{$t('Cancel')}</AlertDialog.Cancel>
       <AlertDialog.Action disabled={busy} onclick={handleConfirm} variant="destructive">
         {#if busy}<Spinner data-icon="inline-start" />{/if}
-        {busy ? 'Working…' : confirmLabel}
+        {busy ? $t('Working…') : (confirmLabel ?? $t('Confirm'))}
       </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>

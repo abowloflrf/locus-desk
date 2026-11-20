@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
   import type { ListContinuationError, ListLoad } from '../utils/pagination';
   import StatusMessage from './StatusMessage.svelte';
   import { Button } from './ui/button';
   import { Spinner } from './ui/spinner';
+
+  const { t } = getLocale();
 
   let {
     error,
@@ -39,11 +42,11 @@
   >
     {#if loadingMore || (loading && error)}<Spinner data-icon="inline-start" />{/if}
     {loadingMore || (loading && error)
-      ? 'Loading…'
+      ? $t('Loading…')
       : error
         ? error.load === 'append'
-          ? 'Retry loading more'
-          : 'Retry refreshing'
+          ? $t('Retry loading more')
+          : $t('Retry refreshing')
         : label}
   </Button>
 {/if}

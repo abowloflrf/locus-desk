@@ -1,13 +1,15 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import Archive from '@lucide/svelte/icons/archive';
   import SearchField from '../components/SearchField.svelte';
   import { onMount, tick, untrack } from 'svelte';
 
-  import { errorMessage } from '../api/client';
   import { createNote, deleteNote, listNotes, listTags, updateNote } from '../api/notes';
   import type { Note, SessionInfo, UpdateNoteRequest } from '../api/types';
   import { restoreMemoListPosition, type MemoListView } from '../memo-view';
   import { provideMemoDrafts } from '../memo-drafts';
+  import type { OpenMemo } from '../routes';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import NoteComposer from '../components/NoteComposer.svelte';
   import NoteTimeline from '../components/NoteTimeline.svelte';
@@ -32,6 +34,8 @@
     type ListLoad,
   } from '../utils/pagination';
 
+  const { t } = getLocale();
+
   let {
     session,
     listView,
@@ -44,7 +48,7 @@
     session: SessionInfo;
     listView?: MemoListView;
     onOpenArchive?: () => void;
-    onOpenMemo?: (uid: string | undefined, editing?: boolean) => void;
+    onOpenMemo?: OpenMemo;
     focusComposerOnOpen?: boolean;
     focusSearchRequested?: boolean;
     onSearchFocused?: () => void;
@@ -168,7 +172,7 @@
       return id === requestId && !signal.aborted;
     } catch (cause) {
       if (id === requestId && !signal.aborted) {
-        const message = errorMessage(cause, 'Unable to load memos.');
+        const message = $t.error(cause, 'Unable to load memos.');
         if (load === 'reset' || page === 0) loadError = message;
         else continuationError = { load, message, lastPage };
       }
@@ -253,14 +257,14 @@
         notes = notes.filter((item) => item.uid !== updated.uid);
         if (wasVisible) {
           total = Math.max(0, total - 1);
-          actionStatus = 'Memo updated and removed from the current view.';
+          actionStatus = $t('Memo updated and removed from the current view.');
           await restoreListFocus(pageElement, focusSnapshot);
         }
       }
       void refreshTags();
       void loadNotesPage('refresh');
     } catch (cause) {
-      operationError = errorMessage(cause, 'Unable to save the memo.');
+      operationError = $t.error(cause, 'Unable to save the memo.');
       void loadNotesPage('refresh');
       throw cause;
     } finally {
@@ -288,7 +292,7 @@
       const returnedDuringRequest = notes.some((item) => item.uid === note.uid);
       notes = notes.filter((item) => item.uid !== note.uid);
       if (returnedDuringRequest) total = Math.max(0, total - 1);
-      actionStatus = 'Memo archived.';
+      actionStatus = $t('Memo archived.');
       void refreshTags();
       void loadNotesPage('refresh');
     } catch (cause) {
@@ -296,7 +300,7 @@
         notes = sortNotes([note, ...notes]);
         total += 1;
       }
-      operationError = errorMessage(cause, 'Unable to archive the memo.');
+      operationError = $t.error(cause, 'Unable to archive the memo.');
       void loadNotesPage('refresh');
     } finally {
       markBusy(note.uid, false);
@@ -316,7 +320,7 @@
       void loadNotesPage('refresh');
     } catch (cause) {
       notes = sortNotes(notes.map((item) => (item.uid === note.uid ? note : item)));
-      operationError = errorMessage(cause, 'Unable to update the memo.');
+      operationError = $t.error(cause, 'Unable to update the memo.');
       void loadNotesPage('refresh');
     } finally {
       markBusy(note.uid, false);
@@ -336,11 +340,11 @@
       total = Math.max(0, total - 1);
       pendingDelete = null;
       deleteError = null;
-      actionStatus = 'Memo deleted.';
+      actionStatus = $t('Memo deleted.');
       void refreshTags();
       void loadNotesPage('refresh');
     } catch (cause) {
-      deleteError = errorMessage(cause, 'Unable to delete the memo.');
+      deleteError = $t.error(cause, 'Unable to delete the memo.');
       void loadNotesPage('refresh');
     } finally {
       deleteBusy = false;
@@ -406,10 +410,10 @@
 
 <div bind:this={pageElement} class="page notes-page">
   <header class="page-header notes-header">
-    <h1 class="max-md:sr-only">Memos</h1>
+    <h1 class="max-md:sr-only">{$t('Memos')}</h1>
     <SearchField
-      label="Search memos"
-      placeholder="Search memos"
+      label={$t('Search memos')}
+      placeholder={$t('Search memos')}
       value={query}
       oninput={handleSearch}
       bind:ref={searchInput}
@@ -434,20 +438,20 @@
       variant="ghost"
     >
       <Archive data-icon="inline-start" />
-      Archive
+      {$t('Archive')}
     </Button>
   </header>
 
   <NoteComposer
     focusOnOpen={focusComposerOnOpen}
     onCreate={handleCreate}
-    onFocusEdit={onOpenMemo ? () => onOpenMemo?.(undefined, true) : undefined}
+    onFocusEdit={onOpenMemo ? () => onOpenMemo?.(undefined, 'edit') : undefined}
   />
 
   {#if tags.length > 0}
     <div class="tag-toolbar">
       <ToggleGroup.Root
-        aria-label="Filter by tag"
+        aria-label={$t('Filter by tag')}
         bind:value={selectedTag}
         class="tag-filter min-w-0"
         onValueChange={handleTagFilterChange}
@@ -455,7 +459,7 @@
         spacing={1}
         type="single"
       >
-        <ToggleGroup.Item value="">All</ToggleGroup.Item>
+        <ToggleGroup.Item value="">{$t('All')}</ToggleGroup.Item>
         {#each tags as tag (tag)}
           <ToggleGroup.Item class="min-w-0" value={tag} title={`#${tag}`}>
             <span class="truncate font-mono"><span class="mr-0.5">#</span>{tag}</span>
@@ -469,34 +473,37 @@
   <div aria-atomic="true" aria-live="polite" class="sr-only" data-action-status role="status">
     {actionStatus ?? ''}
   </div>
-  {#if loading && notes.length > 0}<span aria-live="polite" class="sr-only">Updating memos…</span
+  {#if loading && notes.length > 0}<span aria-live="polite" class="sr-only"
+      >{$t('Updating memos…')}</span
     >{/if}
 
   {#if loading && notes.length === 0}
     <div aria-live="polite" class="loading-state flex items-center justify-center gap-2">
       <Spinner />
-      Loading memos…
+      {$t('Loading memos…')}
     </div>
   {:else if loadError}
     <Empty.Root>
       <Empty.Header>
-        <Empty.Title>Memos are unavailable</Empty.Title>
+        <Empty.Title>{$t('Memos are unavailable')}</Empty.Title>
         <Empty.Description>{loadError}</Empty.Description>
       </Empty.Header>
       <Empty.Content>
-        <Button onclick={() => void loadNotesPage('reset')} variant="secondary">Try again</Button>
+        <Button onclick={() => void loadNotesPage('reset')} variant="secondary"
+          >{$t('Try again')}</Button
+        >
       </Empty.Content>
     </Empty.Root>
   {:else if notes.length === 0}
     <Empty.Root>
       <Empty.Header>
         <Empty.Title
-          >{query || selectedTag ? 'No memos found' : 'Your timeline is clear'}</Empty.Title
+          >{query || selectedTag ? $t('No memos found') : $t('Your timeline is clear')}</Empty.Title
         >
         <Empty.Description
           >{query || selectedTag
-            ? 'Try another keyword or tag.'
-            : 'Write the first thought you want to keep.'}</Empty.Description
+            ? $t('Try another keyword or tag.')
+            : $t('Write the first thought you want to keep.')}</Empty.Description
         >
       </Empty.Header>
     </Empty.Root>
@@ -519,21 +526,21 @@
     hasMore={page > 0 && !loadError && notes.length < total}
     {loading}
     {loadingMore}
-    label="Load older memos"
+    label={$t('Load older memos')}
     onLoad={loadNotesPage}
   />
 </div>
 
 <ConfirmDialog
   busy={deleteBusy}
-  confirmLabel="Delete memo"
+  confirmLabel={$t('Delete memo')}
   error={deleteError}
-  message="This memo will be permanently deleted. This action cannot be undone."
+  message={$t('This memo will be permanently deleted. This action cannot be undone.')}
   onCancel={cancelDelete}
   onConfirm={confirmDelete}
   onFallbackFocus={focusAfterDelete}
   open={Boolean(pendingDelete)}
-  title="Delete this memo?"
+  title={$t('Delete this memo?')}
 />
 
 <style>

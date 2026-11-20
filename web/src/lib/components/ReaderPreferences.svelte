@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import TypeIcon from '@lucide/svelte/icons/type';
@@ -20,6 +22,8 @@
   import * as Field from './ui/field';
   import * as Popover from './ui/popover';
   import * as ToggleGroup from './ui/toggle-group';
+
+  const { t } = getLocale();
 
   let {
     onChange,
@@ -61,9 +65,9 @@
 
 <Popover.Root>
   <Popover.Trigger
-    aria-label="Reading preferences"
+    aria-label={$t('Reading preferences')}
     class={buttonVariants({ size: 'icon', variant: 'ghost' })}
-    title="Reading preferences"
+    title={$t('Reading preferences')}
   >
     <TypeIcon />
   </Popover.Trigger>
@@ -74,7 +78,7 @@
     sideOffset={8}
   >
     <div class="flex items-center justify-between gap-2">
-      <Popover.Title>Reading preferences</Popover.Title>
+      <Popover.Title>{$t('Reading preferences')}</Popover.Title>
       <Button
         onclick={() => onChange({ ...DEFAULT_READER_PREFERENCES })}
         size="sm"
@@ -82,13 +86,13 @@
         class="max-md:min-h-11 pointer-coarse:min-h-11"
       >
         <RotateCcw data-icon="inline-start" />
-        Reset
+        {$t('Reset')}
       </Button>
     </div>
 
     <Field.Group class="gap-2">
       <Field.Field orientation="horizontal" class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2">
-        <Field.Title id="reader-font-label">Font</Field.Title>
+        <Field.Title id="reader-font-label">{$t('Font')}</Field.Title>
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
             {#snippet child({ props })}
@@ -100,7 +104,9 @@
                 size="sm"
                 class="w-full min-w-0 justify-between max-md:min-h-11 pointer-coarse:min-h-11"
               >
-                <span id="reader-font-value" class="truncate">{selectedFont.label}</span>
+                <span id="reader-font-value" class="truncate"
+                  >{selectedFont.value === 'system' ? $t('System') : selectedFont.label}</span
+                >
                 <ChevronDown data-icon="inline-end" />
               </Button>
             {/snippet}
@@ -114,10 +120,14 @@
               {#each READER_FONT_PRESETS as option}
                 <DropdownMenu.RadioItem
                   value={option.value}
-                  aria-label={`${option.label} typeface`}
+                  aria-label={$t('{font} typeface', {
+                    font: option.value === 'system' ? $t('System') : option.label,
+                  })}
                   class="min-h-8 max-md:min-h-11 pointer-coarse:min-h-11"
                 >
-                  <span style:font-family={option.family}>{option.label}</span>
+                  <span style:font-family={option.family}
+                    >{option.value === 'system' ? $t('System') : option.label}</span
+                  >
                 </DropdownMenu.RadioItem>
               {/each}
             </DropdownMenu.RadioGroup>
@@ -126,7 +136,7 @@
       </Field.Field>
 
       <Field.Field orientation="horizontal" class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2">
-        <Field.Title id="reader-size-label">Size</Field.Title>
+        <Field.Title id="reader-size-label">{$t('Size')}</Field.Title>
         <ToggleGroup.Root
           aria-labelledby="reader-size-label"
           bind:value={() => preferences.fontSize, setFontSize}
@@ -138,7 +148,7 @@
         >
           {#each READER_FONT_SIZES as option}
             <ToggleGroup.Item
-              aria-label={`${option.label} pixel text`}
+              aria-label={$t('{size} pixel text', { size: option.label })}
               class="flex-auto px-1 max-md:min-h-11"
               value={option.value}
             >
@@ -149,7 +159,7 @@
       </Field.Field>
 
       <Field.Field orientation="horizontal" class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2">
-        <Field.Title id="reader-spacing-label">Spacing</Field.Title>
+        <Field.Title id="reader-spacing-label">{$t('Spacing')}</Field.Title>
         <ToggleGroup.Root
           aria-labelledby="reader-spacing-label"
           bind:value={() => preferences.lineHeight, setLineHeight}
@@ -161,14 +171,14 @@
         >
           {#each READER_LINE_HEIGHTS as option}
             <ToggleGroup.Item class="flex-auto px-1 max-md:min-h-11" value={option.value}>
-              {option.label}
+              {$t(option.label)}
             </ToggleGroup.Item>
           {/each}
         </ToggleGroup.Root>
       </Field.Field>
 
       <Field.Field orientation="horizontal" class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2">
-        <Field.Title id="reader-width-label">Width</Field.Title>
+        <Field.Title id="reader-width-label">{$t('Width')}</Field.Title>
         <ToggleGroup.Root
           aria-labelledby="reader-width-label"
           bind:value={() => preferences.width, setWidth}
@@ -180,11 +190,11 @@
         >
           {#each READER_WIDTHS as option}
             <ToggleGroup.Item
-              aria-label={`${option.label} article width`}
+              aria-label={$t('{width} article width', { width: $t(option.label) })}
               class="flex-auto px-1 max-md:min-h-11"
               value={option.value}
             >
-              {option.label}
+              {$t(option.label)}
             </ToggleGroup.Item>
           {/each}
         </ToggleGroup.Root>

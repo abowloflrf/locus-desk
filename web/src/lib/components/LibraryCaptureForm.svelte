@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import Plus from '@lucide/svelte/icons/plus';
   import { tick } from 'svelte';
 
@@ -8,6 +10,8 @@
   import { Input } from './ui/input';
   import * as Dialog from './ui/dialog';
   import { Spinner } from './ui/spinner';
+
+  const { t } = getLocale();
 
   let {
     onCreate,
@@ -29,7 +33,7 @@
 
     const submittedUrl = url.trim();
     if (!isHttpUrl(submittedUrl)) {
-      error = 'Enter a complete http or https URL.';
+      error = $t('Enter a complete http or https URL.');
       await tick();
       urlInput?.focus();
       return;
@@ -76,9 +80,9 @@
 <Dialog.Root bind:open={() => open, handleOpenChange}>
   <Dialog.Trigger
     bind:ref={triggerButton}
-    aria-label="Add a link"
+    aria-label={$t('Add a link')}
     class={buttonVariants({ size: 'icon', variant: 'default' })}
-    title="Add link"
+    title={$t('Add link')}
   >
     <Plus />
   </Dialog.Trigger>
@@ -96,12 +100,12 @@
     }}
   >
     <Dialog.Header class="pr-8">
-      <Dialog.Title>Save a link</Dialog.Title>
+      <Dialog.Title>{$t('Save a link')}</Dialog.Title>
     </Dialog.Header>
     <form aria-busy={submitting} bind:this={form} onsubmit={submit}>
       <Field.Group class="gap-4">
         <Field.Field data-invalid={Boolean(error)}>
-          <Field.Label class="sr-only" for="library-url">URL</Field.Label>
+          <Field.Label class="sr-only" for="library-url">{$t('URL')}</Field.Label>
           <Input
             aria-invalid={Boolean(error)}
             aria-describedby={error ? 'library-url-error' : undefined}
@@ -121,7 +125,7 @@
         <Field.Field class="justify-end" orientation="horizontal">
           <Button disabled={submitting || !url.trim()} type="submit">
             {#if submitting}<Spinner data-icon="inline-start" />{/if}
-            {submitting ? 'Saving…' : 'Save'}
+            {submitting ? $t('Saving…') : $t('Save')}
           </Button>
         </Field.Field>
       </Field.Group>

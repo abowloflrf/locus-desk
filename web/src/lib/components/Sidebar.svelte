@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import Archive from '@lucide/svelte/icons/archive';
   import BookOpen from '@lucide/svelte/icons/book-open';
   import FileText from '@lucide/svelte/icons/file-text';
@@ -12,9 +14,11 @@
   import type { Component } from 'svelte';
 
   import type { SessionInfo } from '../api/types';
-  import type { ProtectedRoute } from '../routes';
+  import { routeLabel, type ProtectedRoute } from '../routes';
   import { Button } from './ui/button';
   import * as Kbd from './ui/kbd';
+
+  const { t } = getLocale();
 
   let {
     current,
@@ -40,17 +44,18 @@
     mobile?: boolean;
   } = $props();
 
+  const roleLabel = { OWNER: 'owner', ADMIN: 'admin', MEMBER: 'member' } as const;
+
   const primaryItems: Array<{
-    label: string;
     route: ProtectedRoute;
     icon: Component;
   }> = [
-    { icon: LayoutDashboard, label: 'Workspace', route: 'home' },
-    { icon: FileText, label: 'Memos', route: 'notes' },
-    { icon: ListTodo, label: 'Tasks', route: 'tasks' },
-    { icon: BookOpen, label: 'Library', route: 'library' },
-    { icon: Settings, label: 'Settings', route: 'settings' },
-    { icon: Archive, label: 'Archive', route: 'archive' },
+    { icon: LayoutDashboard, route: 'home' },
+    { icon: FileText, route: 'notes' },
+    { icon: ListTodo, route: 'tasks' },
+    { icon: BookOpen, route: 'library' },
+    { icon: Settings, route: 'settings' },
+    { icon: Archive, route: 'archive' },
   ];
 
   function openRoute(event: MouseEvent, route: ProtectedRoute): void {
@@ -68,12 +73,12 @@
   class:collapsed
   class:todo-open={todoOpen}
   class="sidebar"
-  aria-label="Main navigation"
+  aria-label={$t('Main navigation')}
   inert={blocked}
 >
   <div class="sidebar-header">
     <a
-      aria-label="Locus Desk home"
+      aria-label={$t('Locus Desk home')}
       class="brand"
       href="/"
       onclick={(event) => openRoute(event, 'home')}
@@ -83,11 +88,11 @@
     </a>
     <Button
       aria-expanded={!collapsed}
-      aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
+      aria-label={collapsed ? $t('Expand navigation') : $t('Collapse navigation')}
       class="sidebar-toggle"
       onclick={onToggleCollapsed}
       size="icon"
-      title={collapsed ? 'Expand navigation' : 'Collapse navigation'}
+      title={collapsed ? $t('Expand navigation') : $t('Collapse navigation')}
       variant="ghost"
     >
       {#if collapsed}<PanelLeftOpen />{:else}<PanelLeftClose />{/if}
@@ -95,14 +100,14 @@
   </div>
 
   <Button
-    aria-label="Search memos"
+    aria-label={$t('Search memos')}
     class="sidebar-search w-full justify-start max-[1199px]:justify-center max-[767px]:hidden"
     onclick={focusSearch}
-    title="Search memos"
+    title={$t('Search memos')}
     variant="ghost"
   >
     <Search aria-hidden="true" />
-    <span class="sidebar-search-label max-[1199px]:hidden">Search</span>
+    <span class="sidebar-search-label max-[1199px]:hidden">{$t('Search')}</span>
     <Kbd.Root class="sidebar-search-kbd ml-auto max-[1199px]:hidden">⌘K</Kbd.Root>
   </Button>
 
@@ -116,10 +121,10 @@
           class="nav-item"
           href={item.route === 'home' ? '/' : `/${item.route}`}
           onclick={(event) => openRoute(event, item.route)}
-          title={item.label}
+          title={$t(routeLabel[item.route])}
         >
           <NavIcon aria-hidden="true" />
-          <span>{item.label}</span>
+          <span>{$t(routeLabel[item.route])}</span>
         </a>
       {/if}
     {/each}
@@ -132,26 +137,26 @@
       >
       <span>
         <strong>{session.user.username}</strong>
-        <small>{session.workspace.role.toLocaleLowerCase()}</small>
+        <small>{$t(roleLabel[session.workspace.role])}</small>
       </span>
     </div>
     <div class="sidebar-account-actions">
       <Button
-        aria-label="Settings"
+        aria-label={$t('Settings')}
         aria-current={current === 'settings' ? 'page' : undefined}
         href="/settings"
         onclick={(event) => openRoute(event, 'settings')}
         size="icon"
-        title="Settings"
+        title={$t('Settings')}
         variant={current === 'settings' ? 'secondary' : 'ghost'}
       >
         <Settings aria-hidden="true" />
       </Button>
       <Button
-        aria-label="Sign out"
+        aria-label={$t('Sign out')}
         onclick={() => void onLogout()}
         size="icon"
-        title="Sign out"
+        title={$t('Sign out')}
         variant="ghost"
       >
         <LogOut />

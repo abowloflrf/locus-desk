@@ -5,8 +5,15 @@ import type { SessionInfo } from './api/types';
 const contextKey = Symbol('memo drafts');
 const draftValues = new SvelteMap<string, string | null>();
 const savingDrafts = new SvelteSet<string>();
+const editorSnapshots = new Map<string, MemoEditorSnapshot>();
 
 export const newMemoDraftKey = 'new';
+
+export interface MemoEditorSnapshot {
+  doc: string;
+  selection: { ranges: { anchor: number; head: number }[]; main: number };
+  history?: unknown;
+}
 
 function draftStorageKey(session: SessionInfo, uid: string): string {
   return `locus:memo-draft:${session.user.uid}:${session.workspace.uid}:${uid}`;
@@ -43,13 +50,24 @@ export function provideMemoDrafts(getSession: () => SessionInfo) {
     isSaving(uid: string): boolean {
       return savingDrafts.has(keyFor(uid));
     },
+    editor(uid: string) {
+      const key = keyFor(uid);
+      return {
+        read: () => editorSnapshots.get(key),
+        write: (snapshot: MemoEditorSnapshot) => editorSnapshots.set(key, snapshot),
+        clear: () => editorSnapshots.delete(key),
+      };
+    },
     async save<T>(uid: string, content: string, persist: () => Promise<T>): Promise<T> {
       const key = keyFor(uid);
       if (savingDrafts.has(key)) throw new Error('This memo is already saving.');
       savingDrafts.add(key);
       try {
         const result = await persist();
-        if (readDraft(key) === content) writeDraft(key, null);
+        if (readDraft(key) === content) {
+          writeDraft(key, null);
+          editorSnapshots.delete(key);
+        }
         return result;
       } finally {
         savingDrafts.delete(key);

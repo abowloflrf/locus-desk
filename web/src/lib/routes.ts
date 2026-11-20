@@ -1,7 +1,10 @@
+import type { MessageKey } from './messages';
+
 export type ProtectedRoute = 'home' | 'notes' | 'library' | 'tasks' | 'archive' | 'settings';
 export type AppRoute = ProtectedRoute | 'login' | 'memo' | 'memo-editor';
 export type MemoListRoute = 'home' | 'notes' | 'archive';
 export type StaticRoute = ProtectedRoute | 'login';
+export type OpenMemo = (uid: string | undefined, mode?: 'view' | 'edit' | 'expand') => void;
 export const newMemoPath = '/notes/new';
 
 export function memoUidFromPath(pathname: string, editing = false): string | undefined {
@@ -38,6 +41,17 @@ export function isPlainLinkClick(event: MouseEvent): boolean {
     !event.altKey
   );
 }
+
+export const routeLabel = {
+  home: 'Workspace',
+  notes: 'Memos',
+  library: 'Library',
+  tasks: 'Tasks',
+  archive: 'Archive',
+  settings: 'Settings',
+  login: 'Sign in',
+  memo: 'Memo',
+} as const satisfies Record<Exclude<AppRoute, 'memo-editor'>, MessageKey>;
 
 export function routeFromPath(pathname: string): AppRoute {
   if (pathname === '/settings') return 'settings';

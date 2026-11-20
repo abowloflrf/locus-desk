@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import '../vitesse-light.css';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import BookOpenCheck from '@lucide/svelte/icons/book-open-check';
@@ -9,7 +11,6 @@
   import X from '@lucide/svelte/icons/x';
   import { onMount, tick } from 'svelte';
 
-  import { errorMessage } from '../api/client';
   import { getLibraryContent } from '../api/library';
   import type { LibraryContentResponse, LibraryItem } from '../api/types';
   import {
@@ -34,6 +35,8 @@
   import * as Alert from './ui/alert';
   import * as Empty from './ui/empty';
   import { Spinner } from './ui/spinner';
+
+  const { language, t } = getLocale();
 
   let {
     actionStatus = null,
@@ -159,12 +162,13 @@
       const response = await getLibraryContent(item.uid, contentController.signal);
       if (id !== contentRequestId) return;
       content = response;
-      loadStatus = response.safeHtml.trim() || response.plainText.trim() ? 'Article ready.' : '';
+      loadStatus =
+        response.safeHtml.trim() || response.plainText.trim() ? $t('Article ready.') : '';
     } catch (cause) {
       if (isAbortError(cause)) return;
       if (id === contentRequestId) {
         content = null;
-        loadError = errorMessage(cause, 'Unable to load this article.');
+        loadError = $t.error(cause, 'Unable to load this article.');
       }
     } finally {
       if (id === contentRequestId) loading = false;
@@ -238,7 +242,7 @@
   }
 
   function displayTitle(): string {
-    return item.title.trim() || item.siteName || sourceHostname() || 'Untitled article';
+    return item.title.trim() || item.siteName || sourceHostname() || $t('Untitled article');
   }
 
   function sourceHostname(): string {
@@ -252,7 +256,7 @@
   function publishedLabel(): string | null {
     const date = new Date(item.publishedAt ?? item.createdAt);
     if (Number.isNaN(date.getTime())) return null;
-    return new Intl.DateTimeFormat('en', {
+    return new Intl.DateTimeFormat($language, {
       day: 'numeric',
       month: 'short',
       timeZone,
@@ -295,16 +299,16 @@
   >
     {#if mode === 'full'}
       <Button
-        aria-label="Back to Library"
+        aria-label={$t('Back to Library')}
         class="reader-back"
         onclick={() => void onBack()}
         variant="ghost"
       >
         <ArrowLeft data-icon="inline-start" />
-        <span class="reader-back-label">Back to Library</span>
+        <span class="reader-back-label">{$t('Back to Library')}</span>
       </Button>
     {:else}
-      <span class="reader-toolbar-label">Article preview</span>
+      <span class="reader-toolbar-label">{$t('Article preview')}</span>
     {/if}
 
     <div class="reader-actions">
@@ -314,50 +318,50 @@
       />
       {#if sourceUrl}
         <Button
-          aria-label={`Open source: ${sourceHostname() || 'saved page'}`}
+          aria-label={$t('Open source: {source}', { source: sourceHostname() || $t('saved page') })}
           href={sourceUrl}
           rel="noopener noreferrer"
           target="_blank"
-          title="Open source"
+          title={$t('Open source')}
           variant="ghost"
         >
-          <span class="reader-action-label">{sourceHostname() || 'Open source'}</span>
+          <span class="reader-action-label">{sourceHostname() || $t('Open source')}</span>
           <ExternalLink data-icon="inline-end" />
         </Button>
       {/if}
       {#if onRetry && item.processingStatus === 'READY'}
         <Button
-          aria-label="Refresh article"
+          aria-label={$t('Refresh article')}
           disabled={busy || item.refreshStatus === 'PENDING'}
           onclick={() => void onRetry(item)}
-          title="Refresh article"
+          title={$t('Refresh article')}
           variant="ghost"
         >
           {#if busy || item.refreshStatus === 'PENDING'}<Spinner
               data-icon="inline-start"
             />{:else}<RefreshCw data-icon="inline-start" />{/if}
           <span class="reader-action-label"
-            >{item.refreshStatus === 'PENDING' ? 'Refreshing' : 'Refresh'}</span
+            >{item.refreshStatus === 'PENDING' ? $t('Refreshing') : $t('Refresh')}</span
           >
         </Button>
       {/if}
       <Button
-        aria-label={item.readAt ? 'Mark as unread' : 'Mark as read'}
+        aria-label={item.readAt ? $t('Mark as unread') : $t('Mark as read')}
         aria-pressed={Boolean(item.readAt)}
         disabled={busy}
         onclick={() => void onToggleRead(item)}
         variant={item.readAt ? 'secondary' : 'ghost'}
       >
         <BookOpenCheck data-icon="inline-start" />
-        <span class="reader-action-label">{item.readAt ? 'Read' : 'Mark read'}</span>
+        <span class="reader-action-label">{item.readAt ? $t('Read') : $t('Mark read')}</span>
       </Button>
       {#if mode === 'preview' && onExpand && item.processingStatus === 'READY' && item.contentAvailable}
         <Button
-          aria-label="Open full screen"
+          aria-label={$t('Open full screen')}
           data-library-expand={item.uid}
           onclick={() => void onExpand()}
           size="icon"
-          title="Open full screen"
+          title={$t('Open full screen')}
           variant="ghost"
         >
           <Maximize2 />
@@ -365,10 +369,10 @@
       {/if}
       {#if mode === 'preview'}
         <Button
-          aria-label="Collapse preview"
+          aria-label={$t('Collapse preview')}
           onclick={() => void onBack()}
           size="icon"
-          title="Collapse preview"
+          title={$t('Collapse preview')}
           variant="ghost"
         >
           <X />
@@ -380,11 +384,11 @@
   <div class="reader-layout" class:has-outline={showOutline}>
     <div class="reader-column">
       <header class="reader-heading">
-        <p class="reader-source">{item.siteName || sourceHostname() || 'Saved article'}</p>
+        <p class="reader-source">{item.siteName || sourceHostname() || $t('Saved article')}</p>
         <h1 bind:this={readerHeading} id="library-reader-title" tabindex="-1">{displayTitle()}</h1>
         {#if item.excerpt}
-          <aside aria-label="Article excerpt" class="reader-excerpt">
-            <p class="reader-excerpt-label">Article excerpt</p>
+          <aside aria-label={$t('Article excerpt')} class="reader-excerpt">
+            <p class="reader-excerpt-label">{$t('Article excerpt')}</p>
             <p class="reader-excerpt-copy">{item.excerpt}</p>
           </aside>
         {/if}
@@ -392,7 +396,11 @@
           {#if item.author}<span>{item.author}</span>{/if}
           {#if publishedLabel()}<span>{publishedLabel()}</span>{/if}
           {#if content?.fetchedAt}
-            <span>Saved {formatNoteTimestamp(content.fetchedAt, timeZone)}</span>
+            <span
+              >{$t('Saved {date}', {
+                date: formatNoteTimestamp(content.fetchedAt, timeZone, $language),
+              })}</span
+            >
           {/if}
         </p>
       </header>
@@ -401,26 +409,30 @@
       {#if item.refreshStatus === 'PENDING' && item.contentAvailable}
         <Alert.Root>
           <Spinner />
-          <Alert.Title>Refreshing saved article</Alert.Title>
+          <Alert.Title>{$t('Refreshing saved article')}</Alert.Title>
           <Alert.Description
-            >The current saved version remains available while this runs.</Alert.Description
+            >{$t('The current saved version remains available while this runs.')}</Alert.Description
           >
         </Alert.Root>
       {:else if item.refreshStatus === 'FAILED' && item.contentAvailable}
         <Alert.Root variant="destructive">
           <TriangleAlert />
-          <Alert.Title>Refresh failed</Alert.Title>
+          <Alert.Title>{$t('Refresh failed')}</Alert.Title>
           <Alert.Description>
-            {item.refreshError || 'The source could not be refreshed. The saved version was kept.'}
+            {$t.detail(
+              item.refreshError ?? '',
+              $t('The source could not be refreshed. The saved version was kept.'),
+            )}
           </Alert.Description>
         </Alert.Root>
       {:else if item.refreshStatus === 'REVIEW' && item.contentAvailable}
         <Alert.Root>
           <TriangleAlert />
-          <Alert.Title>Shorter refresh needs review</Alert.Title>
+          <Alert.Title>{$t('Shorter refresh needs review')}</Alert.Title>
           <Alert.Description>
-            The refreshed text is much shorter than the saved version. The saved version is still
-            displayed.
+            {$t(
+              'The refreshed text is much shorter than the saved version. The saved version is still displayed.',
+            )}
           </Alert.Description>
           {#if onAcceptRefresh && onDiscardRefresh}
             <div class="refresh-review-actions">
@@ -428,13 +440,13 @@
                 disabled={busy}
                 onclick={() => void onDiscardRefresh(item)}
                 size="sm"
-                variant="secondary">Keep saved version</Button
+                variant="secondary">{$t('Keep saved version')}</Button
               >
               <Button
                 disabled={busy}
                 onclick={() => void onAcceptRefresh(item)}
                 size="sm"
-                variant="outline">Use refreshed version</Button
+                variant="outline">{$t('Use refreshed version')}</Button
               >
             </div>
           {/if}
@@ -459,37 +471,37 @@
       {#if loading}
         <div aria-live="polite" class="reader-state">
           <Spinner />
-          <p>Opening saved article…</p>
+          <p>{$t('Opening saved article…')}</p>
         </div>
       {:else if item.processingStatus === 'PENDING'}
         <div aria-live="polite" class="reader-state">
           <Spinner />
-          <p>Preparing article…</p>
+          <p>{$t('Preparing article…')}</p>
         </div>
       {:else if item.processingStatus === 'FAILED'}
         <div class="reader-state reader-error">
           <StatusMessage tone="error">
-            {item.lastError || 'Article capture failed.'}
+            {$t.detail(item.lastError ?? '', $t('Article capture failed.'))}
           </StatusMessage>
           {#if onRetry}
             <Button disabled={busy} onclick={() => void onRetry(item)} variant="secondary">
-              Retry
+              {$t('Retry')}
             </Button>
           {/if}
         </div>
       {:else if item.processingStatus === 'NOT_FETCHED'}
         <div class="reader-state">
-          <p>Article not prepared.</p>
+          <p>{$t('Article not prepared.')}</p>
           {#if onRetry}
             <Button disabled={busy} onclick={() => void onRetry(item)} variant="secondary">
-              Prepare article
+              {$t('Prepare article')}
             </Button>
           {/if}
         </div>
       {:else if loadError}
         <div class="reader-state reader-error">
           <StatusMessage tone="error">{loadError}</StatusMessage>
-          <Button onclick={() => void loadContent()} variant="secondary">Try again</Button>
+          <Button onclick={() => void loadContent()} variant="secondary">{$t('Try again')}</Button>
         </div>
       {:else if sanitizedHtml}
         <article bind:this={readerArticle} class="reader-content prose-content">
@@ -501,8 +513,10 @@
         <Empty.Root class="reader-state">
           <Empty.Header>
             <Empty.Media variant="icon"><BookOpenCheck /></Empty.Media>
-            <Empty.Title>No readable text</Empty.Title>
-            <Empty.Description>This saved page did not include article text.</Empty.Description>
+            <Empty.Title>{$t('No readable text')}</Empty.Title>
+            <Empty.Description
+              >{$t('This saved page did not include article text.')}</Empty.Description
+            >
           </Empty.Header>
           {#if sourceUrl}
             <Empty.Content>
@@ -512,7 +526,7 @@
                 target="_blank"
                 variant="secondary"
               >
-                Open source
+                {$t('Open source')}
                 <ExternalLink data-icon="inline-end" />
               </Button>
             </Empty.Content>

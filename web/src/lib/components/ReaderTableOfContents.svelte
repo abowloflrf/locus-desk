@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import List from '@lucide/svelte/icons/list';
   import { onMount, tick } from 'svelte';
@@ -6,6 +8,8 @@
   import { Button } from './ui/button';
   import * as Popover from './ui/popover';
   import * as Sheet from './ui/sheet';
+
+  const { t } = getLocale();
 
   let {
     headings,
@@ -191,7 +195,7 @@
 </script>
 
 {#snippet triggerContents()}
-  <span class="toc-mobile"><List size={18} />Contents</span>
+  <span class="toc-mobile"><List size={18} />{$t('Contents')}</span>
   <span
     class="toc-markers"
     class:previewing={previewId !== null}
@@ -211,11 +215,11 @@
 {/snippet}
 
 {#snippet contents()}
-  <nav aria-label="Table of contents">
+  <nav aria-label={$t('Table of contents')}>
     <div class="toc-heading">
-      <span>On this page</span>
+      <span>{$t('On this page')}</span>
       <Button
-        aria-label="Back to top"
+        aria-label={$t('Back to top')}
         onclick={() => navigate(titleElement)}
         size="icon"
         variant="ghost"
@@ -242,15 +246,15 @@
   </nav>
 {/snippet}
 
-<aside class="reader-toc" aria-label="Article navigation">
+<aside class="reader-toc" aria-label={$t('Article navigation')}>
   <div class="toc-peek">
     {#if compactViewport}
       <Sheet.Root bind:open>
         <Sheet.Trigger
           bind:ref={trigger}
-          aria-label="Table of contents"
+          aria-label={$t('Table of contents')}
           class="toc-trigger"
-          title="Table of contents"
+          title={$t('Table of contents')}
         >
           {@render triggerContents()}
         </Sheet.Trigger>
@@ -261,8 +265,8 @@
           onCloseAutoFocus={restoreFocus}
           onEscapeKeydown={() => (returnToTrigger = true)}
         >
-          <Sheet.Title class="sr-only">Table of contents</Sheet.Title>
-          <Sheet.Description class="sr-only">Navigate article sections.</Sheet.Description>
+          <Sheet.Title class="sr-only">{$t('Table of contents')}</Sheet.Title>
+          <Sheet.Description class="sr-only">{$t('Navigate article sections.')}</Sheet.Description>
           {@render contents()}
         </Sheet.Content>
       </Sheet.Root>
@@ -270,9 +274,9 @@
       <Popover.Root bind:open>
         <Popover.Trigger
           bind:ref={trigger}
-          aria-label="Table of contents"
+          aria-label={$t('Table of contents')}
           class="toc-trigger"
-          title="Table of contents"
+          title={$t('Table of contents')}
           openOnHover
           openDelay={0}
           closeDelay={160}
@@ -287,7 +291,7 @@
         <Popover.Content
           bind:ref={panel}
           variant="menu"
-          aria-label="Table of contents"
+          aria-label={$t('Table of contents')}
           side="left"
           align="start"
           sideOffset={8}

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getLocale } from '$lib/locale';
+
   import Archive from '@lucide/svelte/icons/archive';
   import BookOpenCheck from '@lucide/svelte/icons/book-open-check';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
@@ -9,7 +11,6 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { onMount, tick } from 'svelte';
 
-  import { errorMessage } from '../api/client';
   import {
     acceptLibraryRefreshCandidate,
     createLibraryItem,
@@ -55,6 +56,8 @@
     type ListLoad,
   } from '../utils/pagination';
 
+  const { language, t } = getLocale();
+
   let {
     onImmersiveChange = () => {},
     session,
@@ -73,7 +76,7 @@
   let draftTag = $state('');
   let draftStatus = $state<LibraryItemStatus>('ACTIVE');
   let filterLabel = $derived(
-    [status === 'ARCHIVED' ? 'Archived' : '', tag ? `#${tag}` : ''].filter(Boolean).join(' · '),
+    [status === 'ARCHIVED' ? $t('Archived') : '', tag ? `#${tag}` : ''].filter(Boolean).join(' · '),
   );
   let page = $state(0);
   let total = $state(0);
@@ -212,7 +215,7 @@
       return id === requestId && !signal.aborted;
     } catch (cause) {
       if (id === requestId && !signal.aborted) {
-        const message = errorMessage(cause, 'Unable to load the Library.');
+        const message = $t.error(cause, 'Unable to load the Library.');
         if (load === 'reset' || page === 0) loadError = message;
         else continuationError = { load, message, lastPage };
       }
@@ -242,7 +245,7 @@
       detailPollingError = null;
       detailProcessingError = null;
       startPolling(item);
-      actionStatus = 'Link saved to Library.';
+      actionStatus = $t('Link saved to Library.');
       void loadItems('refresh');
       return item;
     } catch (cause) {
@@ -339,7 +342,7 @@
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === 'AbortError') return;
       if (id === detailRequestId && selectedUid === item.uid) {
-        detailError = errorMessage(cause, 'Unable to load item details.');
+        detailError = $t.error(cause, 'Unable to load item details.');
         startPolling(selectedItem);
       }
     } finally {
@@ -374,7 +377,7 @@
       item,
       { read: nextRead },
       { ...item, readAt: nextRead ? new Date().toISOString() : null },
-      nextRead ? 'Marked as read.' : 'Marked as unread.',
+      nextRead ? $t('Marked as read.') : $t('Marked as unread.'),
     );
   }
 
@@ -394,11 +397,11 @@
       if (id !== retryRequestId || selectedUid !== item.uid) return;
       replaceItem(updated);
       startPolling(updated);
-      actionStatus = 'Content capture queued.';
+      actionStatus = $t('Content capture queued.');
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === 'AbortError') return;
       if (id === retryRequestId && selectedUid === item.uid) {
-        detailProcessingError = errorMessage(cause, 'Unable to retry content capture.');
+        detailProcessingError = $t.error(cause, 'Unable to retry content capture.');
       }
     } finally {
       if (id === retryRequestId) {
@@ -451,7 +454,7 @@
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === 'AbortError') return;
       if (generation !== pollGeneration || selectedUid !== uid) return;
-      detailPollingError = errorMessage(cause, 'Unable to refresh content capture status.');
+      detailPollingError = $t.error(cause, 'Unable to refresh content capture status.');
       schedulePoll(uid, generation);
     } finally {
       if (pollController === controller) pollController = null;
@@ -533,7 +536,7 @@
       item,
       { starred },
       { ...item, starred },
-      starred ? 'Added to starred items.' : 'Removed from starred items.',
+      starred ? $t('Added to starred items.') : $t('Removed from starred items.'),
     );
   }
 
@@ -547,9 +550,9 @@
         ? await acceptLibraryRefreshCandidate(item.uid)
         : await discardLibraryRefreshCandidate(item.uid);
       replaceItem(updated);
-      actionStatus = accept ? 'Refreshed version saved.' : 'Saved version kept.';
+      actionStatus = accept ? $t('Refreshed version saved.') : $t('Saved version kept.');
     } catch (cause) {
-      operationError = errorMessage(cause, 'Unable to resolve the refreshed version.');
+      operationError = $t.error(cause, 'Unable to resolve the refreshed version.');
     } finally {
       markBusy(item.uid, false);
     }
@@ -571,7 +574,7 @@
     try {
       await updateLibraryItem(item.uid, { status: nextStatus });
       actionStatus =
-        nextStatus === 'ARCHIVED' ? 'Library item archived.' : 'Library item restored.';
+        nextStatus === 'ARCHIVED' ? $t('Library item archived.') : $t('Library item restored.');
       void loadItems('refresh');
     } catch (cause) {
       if (matchesFilters(item) && !items.some((entry) => entry.uid === item.uid)) {
@@ -580,7 +583,7 @@
         items = restored;
         total += 1;
       }
-      operationError = errorMessage(
+      operationError = $t.error(
         cause,
         nextStatus === 'ARCHIVED'
           ? 'Unable to archive this Library item.'
@@ -617,10 +620,10 @@
       total = Math.max(0, total - 1);
       if (selectedUid === item.uid) await closeDetail(false);
       pendingDelete = null;
-      actionStatus = 'Library item deleted.';
+      actionStatus = $t('Library item deleted.');
       void loadItems('refresh');
     } catch (cause) {
-      deleteError = errorMessage(cause, 'Unable to delete this Library item.');
+      deleteError = $t.error(cause, 'Unable to delete this Library item.');
     } finally {
       deleteBusy = false;
     }
@@ -660,7 +663,7 @@
       }
     } catch (cause) {
       replaceItem(item);
-      operationError = errorMessage(cause, 'Unable to update this Library item.');
+      operationError = $t.error(cause, 'Unable to update this Library item.');
     } finally {
       markBusy(item.uid, false);
     }
@@ -708,7 +711,7 @@
   }
 
   function displayTitle(item: LibraryItem): string {
-    return item.title?.trim() || hostname(item) || 'Untitled link';
+    return item.title?.trim() || hostname(item) || $t('Untitled link');
   }
 
   function hostname(item: LibraryItem): string {
@@ -740,11 +743,11 @@
   }
 
   function visibleProcessingLabel(item: LibraryItem): string | null {
-    if (item.processingStatus === 'PENDING') return 'Processing';
-    if (item.processingStatus === 'FAILED') return 'Fetch failed';
-    if (item.refreshStatus === 'PENDING') return 'Refreshing';
-    if (item.refreshStatus === 'FAILED') return 'Refresh failed';
-    if (item.refreshStatus === 'REVIEW') return 'Review refresh';
+    if (item.processingStatus === 'PENDING') return $t('Processing');
+    if (item.processingStatus === 'FAILED') return $t('Fetch failed');
+    if (item.refreshStatus === 'PENDING') return $t('Refreshing');
+    if (item.refreshStatus === 'FAILED') return $t('Refresh failed');
+    if (item.refreshStatus === 'REVIEW') return $t('Review refresh');
     return null;
   }
 </script>
@@ -775,11 +778,11 @@
 >
   <div class="library-primary">
     <header class="page-header library-header">
-      <h1 id="library-title" class="max-md:sr-only">Library</h1>
+      <h1 id="library-title" class="max-md:sr-only">{$t('Library')}</h1>
       <div class="library-toolbar">
         <SearchField
-          label="Search links"
-          placeholder="Search links"
+          label={$t('Search links')}
+          placeholder={$t('Search links')}
           value={query}
           oninput={handleSearch}
           bind:ref={searchInput}
@@ -792,16 +795,16 @@
     <section aria-labelledby="library-title" class="library-index">
       <div class="library-filters">
         <ToggleGroup.Root
-          aria-label="Library view"
+          aria-label={$t('Library view')}
           type="single"
           value={view}
           onValueChange={selectView}
           size="sm"
           spacing={1}
         >
-          <ToggleGroup.Item value="all">All</ToggleGroup.Item>
-          <ToggleGroup.Item value="unread">Unread</ToggleGroup.Item>
-          <ToggleGroup.Item value="starred">Starred</ToggleGroup.Item>
+          <ToggleGroup.Item value="all">{$t('All')}</ToggleGroup.Item>
+          <ToggleGroup.Item value="unread">{$t('Unread')}</ToggleGroup.Item>
+          <ToggleGroup.Item value="starred">{$t('Starred')}</ToggleGroup.Item>
         </ToggleGroup.Root>
         <Popover.Root
           bind:open={filterOpen}
@@ -816,8 +819,10 @@
             {#snippet child({ props })}
               <Button
                 {...props}
-                aria-label={filterLabel ? `Filters: ${filterLabel}` : 'Filter Library'}
-                title={filterLabel || 'Filters'}
+                aria-label={filterLabel
+                  ? $t('Filters: {filters}', { filters: filterLabel })
+                  : $t('Filter Library')}
+                title={filterLabel || $t('Filters')}
                 size="icon-sm"
                 variant={filterLabel ? 'secondary' : 'ghost'}
               >
@@ -826,11 +831,11 @@
             {/snippet}
           </Popover.Trigger>
           <Popover.Content align="end" class="w-[min(20rem,calc(100vw-2rem))]">
-            <Popover.Header><Popover.Title>Filters</Popover.Title></Popover.Header>
+            <Popover.Header><Popover.Title>{$t('Filters')}</Popover.Title></Popover.Header>
             <form onsubmit={applyFilters} class="mt-3">
               <Field.Group>
                 <Field.Field>
-                  <Field.Label id="library-status-label">Status</Field.Label>
+                  <Field.Label id="library-status-label">{$t('Status')}</Field.Label>
                   <ToggleGroup.Root
                     aria-labelledby="library-status-label"
                     type="single"
@@ -841,22 +846,22 @@
                     size="sm"
                     variant="outline"
                   >
-                    <ToggleGroup.Item value="ACTIVE">Active</ToggleGroup.Item>
-                    <ToggleGroup.Item value="ARCHIVED">Archived</ToggleGroup.Item>
+                    <ToggleGroup.Item value="ACTIVE">{$t('Active')}</ToggleGroup.Item>
+                    <ToggleGroup.Item value="ARCHIVED">{$t('Archived')}</ToggleGroup.Item>
                   </ToggleGroup.Root>
                 </Field.Field>
                 <Field.Field>
-                  <Field.Label for="library-tag-filter">Tag</Field.Label>
+                  <Field.Label for="library-tag-filter">{$t('Tag')}</Field.Label>
                   <Input
                     id="library-tag-filter"
                     bind:value={draftTag}
-                    placeholder="Any tag"
+                    placeholder={$t('Any tag')}
                     autocomplete="off"
                   />
                 </Field.Field>
                 <Field.Field orientation="horizontal" class="justify-end">
-                  <Button onclick={clearFilters} size="sm" variant="ghost">Reset</Button>
-                  <Button type="submit" size="sm">Apply</Button>
+                  <Button onclick={clearFilters} size="sm" variant="ghost">{$t('Reset')}</Button>
+                  <Button type="submit" size="sm">{$t('Apply')}</Button>
                 </Field.Field>
               </Field.Group>
             </form>
@@ -868,9 +873,9 @@
       {/if}
 
       <span aria-live="polite" class="sr-only" data-library-count
-        >{`${total} ${
-          total === 1 ? 'item' : 'items'
-        } in this view.${loading && items.length > 0 ? ' Updating.' : ''}`}</span
+        >{$t(total === 1 ? '{count} item in this view.' : '{count} items in this view.', {
+          count: total,
+        }) + (loading && items.length > 0 ? ` ${$t('Updating.')}` : '')}</span
       >
 
       {#if operationError}<StatusMessage tone="error">{operationError}</StatusMessage>{/if}
@@ -882,16 +887,18 @@
         {#if loading && items.length === 0}
           <div aria-live="polite" class="loading-state flex items-center justify-center gap-2">
             <Spinner />
-            Loading Library…
+            {$t('Loading Library…')}
           </div>
         {:else if loadError}
           <Empty.Root>
             <Empty.Header>
-              <Empty.Title>Library unavailable</Empty.Title>
+              <Empty.Title>{$t('Library unavailable')}</Empty.Title>
               <Empty.Description>{loadError}</Empty.Description>
             </Empty.Header>
             <Empty.Content>
-              <Button onclick={() => void loadItems('reset')} variant="secondary">Try again</Button>
+              <Button onclick={() => void loadItems('reset')} variant="secondary"
+                >{$t('Try again')}</Button
+              >
             </Empty.Content>
           </Empty.Root>
         {:else if items.length === 0}
@@ -899,27 +906,27 @@
             <Empty.Header>
               <Empty.Title>
                 {query || tag || view !== 'all'
-                  ? 'No saved items found'
+                  ? $t('No saved items found')
                   : status === 'ARCHIVED'
-                    ? 'No archived items'
-                    : 'Save your first link'}
+                    ? $t('No archived items')
+                    : $t('Save your first link')}
               </Empty.Title>
               <Empty.Description>
                 {query || tag || view !== 'all'
-                  ? 'Try another keyword or filter.'
+                  ? $t('Try another keyword or filter.')
                   : status === 'ARCHIVED'
-                    ? 'Archived links will remain available here.'
-                    : 'Use Add link to save an article URL.'}
+                    ? $t('Archived links will remain available here.')
+                    : $t('Use Add link to save an article URL.')}
               </Empty.Description>
             </Empty.Header>
             {#if query || tag || view !== 'all' || status === 'ARCHIVED'}
               <Empty.Content>
-                <Button onclick={clearFilters} variant="secondary">Reset filters</Button>
+                <Button onclick={clearFilters} variant="secondary">{$t('Reset filters')}</Button>
               </Empty.Content>
             {/if}
           </Empty.Root>
         {:else}
-          <ol aria-label="Library items" class="library-list">
+          <ol aria-label={$t('Library items')} class="library-list">
             {#each items as item (item.uid)}
               <li
                 class="list-action-row"
@@ -957,6 +964,7 @@
                         >{formatCompactDate(
                           item.publishedAt ?? item.createdAt,
                           session.workspace.timezone,
+                          $language,
                         )}</span
                       >
                       {#if visibleProcessingLabel(item)}
@@ -971,8 +979,8 @@
                     </span>
                   </span>
                   {#if !item.readAt}
-                    <span class="unread-mark" title="Unread">
-                      <span class="sr-only">Unread</span>
+                    <span class="unread-mark" title={$t('Unread')}>
+                      <span class="sr-only">{$t('Unread')}</span>
                     </span>
                   {/if}
                 </button>
@@ -985,7 +993,7 @@
                       {#snippet child({ props })}
                         <Button
                           {...props}
-                          aria-label={`Actions for ${displayTitle(item)}`}
+                          aria-label={$t('Actions for {title}', { title: displayTitle(item) })}
                           size="icon-sm"
                           variant="ghost"
                         >
@@ -997,32 +1005,37 @@
                       <DropdownMenu.Content align="end" class="w-44" forceMount>
                         <DropdownMenu.Group>
                           <DropdownMenu.Item
-                            aria-label={`${item.starred ? 'Unstar' : 'Star'} ${displayTitle(item)}`}
+                            aria-label={$t(item.starred ? 'Unstar {title}' : 'Star {title}', {
+                              title: displayTitle(item),
+                            })}
                             onclick={() => void toggleStar(item)}
                           >
                             <Star />
-                            {item.starred ? 'Unstar' : 'Star'}
+                            {item.starred ? $t('Unstar') : $t('Star')}
                           </DropdownMenu.Item>
                           <DropdownMenu.Item onclick={() => void toggleRead(item)}>
                             <BookOpenCheck />
-                            {item.readAt ? 'Mark unread' : 'Mark read'}
+                            {item.readAt ? $t('Mark unread') : $t('Mark read')}
                           </DropdownMenu.Item>
                           <DropdownMenu.Item
-                            aria-label={`${item.status === 'ACTIVE' ? 'Archive' : 'Restore'} ${displayTitle(item)}`}
+                            aria-label={$t(
+                              item.status === 'ACTIVE' ? 'Archive {title}' : 'Restore {title}',
+                              { title: displayTitle(item) },
+                            )}
                             onclick={() => void toggleArchive(item)}
                           >
                             {#if item.status === 'ACTIVE'}<Archive />{:else}<RotateCcw />{/if}
-                            {item.status === 'ACTIVE' ? 'Archive' : 'Restore'}
+                            {item.status === 'ACTIVE' ? $t('Archive') : $t('Restore')}
                           </DropdownMenu.Item>
                         </DropdownMenu.Group>
                         <DropdownMenu.Separator />
                         <DropdownMenu.Item
-                          aria-label={`Delete ${displayTitle(item)}`}
+                          aria-label={$t('Delete {title}', { title: displayTitle(item) })}
                           onclick={() => requestDelete(item)}
                           variant="destructive"
                         >
                           <Trash2 />
-                          Delete
+                          {$t('Delete')}
                         </DropdownMenu.Item>
                       </DropdownMenu.Content>
                     {/if}
@@ -1037,14 +1050,14 @@
           hasMore={page > 0 && !loadError && items.length < total}
           {loading}
           {loadingMore}
-          label="Load more"
+          label={$t('Load more')}
           onLoad={loadItems}
         />
       </div>
     </section>
   </div>
 
-  <aside aria-label="Library article preview" class="library-detail">
+  <aside aria-label={$t('Library article preview')} class="library-detail">
     {#if selectedItem && !readerItem}
       {#key selectedItem.uid}
         <LibraryReader
@@ -1073,14 +1086,14 @@
 
 <ConfirmDialog
   busy={deleteBusy}
-  confirmLabel="Delete item"
+  confirmLabel={$t('Delete item')}
   error={deleteError}
-  message="This saved link and its capture history will be permanently deleted."
+  message={$t('This saved link and its capture history will be permanently deleted.')}
   onCancel={cancelDelete}
   onConfirm={confirmDelete}
   onFallbackFocus={focusAfterDelete}
   open={Boolean(pendingDelete)}
-  title="Delete this Library item?"
+  title={$t('Delete this Library item?')}
 />
 
 <style>
