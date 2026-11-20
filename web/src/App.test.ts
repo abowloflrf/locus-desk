@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { getSession, login, logout } from './lib/api/auth';
 import { listLibraryItems } from './lib/api/library';
-import { listNotes, listTags } from './lib/api/notes';
+import { createNote, listNotes, listTags } from './lib/api/notes';
 import { listTasks } from './lib/api/tasks';
 import type { SessionInfo } from './lib/api/types';
 
@@ -129,6 +129,7 @@ describe('App session generations', () => {
       await signIn(target);
 
       await vi.waitFor(() => expect(currentUsername(target)).toBe('new-owner'));
+      await vi.waitFor(() => expect(document.activeElement?.id).toBe('note-composer-input'));
       expect(target.querySelector('.global-notice')).toBeNull();
     } finally {
       await unmount(component);
@@ -137,6 +138,60 @@ describe('App session generations', () => {
 });
 
 describe('App navigation focus', () => {
+  it.each(['/', '/notes'])(
+    'opens %s ready to type and save a memo with Cmd+Enter',
+    async (path) => {
+      window.history.replaceState({}, '', path);
+      vi.mocked(getSession).mockResolvedValue(oldSession);
+      const saved = {
+        uid: 'new-memo',
+        content: 'A quick memo',
+        createdAt: '2026-08-23T12:00:00.000Z',
+        updatedAt: '2026-08-23T12:00:00.000Z',
+        pinned: false,
+        status: 'ACTIVE' as const,
+        tags: [],
+      };
+      vi.mocked(createNote).mockResolvedValue(saved);
+      const { component, target } = mountApp();
+
+      try {
+        await vi.waitFor(() => expect(document.activeElement?.id).toBe('note-composer-input'));
+        const composer = document.activeElement as HTMLTextAreaElement;
+        composer.value = saved.content;
+        composer.dispatchEvent(new Event('input', { bubbles: true }));
+        vi.mocked(listNotes).mockResolvedValueOnce({
+          items: [saved],
+          page: 1,
+          pageSize: 30,
+          total: 1,
+        });
+        composer.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Enter',
+            metaKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+
+        expect(createNote).toHaveBeenCalledExactlyOnceWith({ content: saved.content });
+        await vi.waitFor(() => expect(composer.value).toBe(''));
+        expect(target.querySelector('[data-focus-uid="new-memo"]')?.textContent).toContain(
+          saved.content,
+        );
+        expect(document.activeElement).toBe(composer);
+
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }));
+        await vi.waitFor(() =>
+          expect(document.activeElement).toBe(target.querySelector('input[type="search"]')),
+        );
+      } finally {
+        await unmount(component);
+      }
+    },
+  );
+
   it('restores the memo draft and private search when returning to a history entry', async () => {
     vi.mocked(getSession).mockResolvedValue(oldSession);
     const { component, target } = mountApp();
@@ -161,6 +216,7 @@ describe('App navigation focus', () => {
 
       await vi.waitFor(() => expect(getComposer()?.value).toBe('Unsubmitted draft'));
       expect(getSearch()?.value).toBe('private query');
+      expect(document.activeElement?.id).toBe('main-content');
       expect(JSON.stringify(memoEntry)).not.toContain('private query');
     } finally {
       await unmount(component);

@@ -36,12 +36,14 @@
     session,
     listView,
     onOpenArchive,
+    focusComposerOnOpen = false,
     focusSearchRequested = false,
     onSearchFocused,
   }: {
     session: SessionInfo;
     listView?: MemoListView;
     onOpenArchive?: () => void;
+    focusComposerOnOpen?: boolean;
     focusSearchRequested?: boolean;
     onSearchFocused?: () => void;
   } = $props();
@@ -420,7 +422,7 @@
     </Button>
   </header>
 
-  <NoteComposer onCreate={handleCreate} />
+  <NoteComposer focusOnOpen={focusComposerOnOpen} onCreate={handleCreate} />
 
   {#if tags.length > 0}
     <div class="tag-toolbar">

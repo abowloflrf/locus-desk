@@ -33,6 +33,7 @@
   let mainContent = $state<HTMLElement>();
   let focusMainRequested = $state(false);
   let focusSearchRequested = $state(false);
+  let focusComposerOnOpen = $state(true);
   const historyKey = 'locusMemoView';
   const historyStart = Date.now();
   const memoViews = new Map<string, MemoListView>();
@@ -80,6 +81,7 @@
       if (memoView !== view) saveMemoScroll();
       memoView = view;
       focusSearchRequested = false;
+      focusComposerOnOpen = false;
       route = next;
       focusMainRequested = focusMain;
     };
@@ -227,7 +229,8 @@
   function navigate(next: AppRoute, replace = false): void {
     immersive = false;
     focusSearchRequested = false;
-    const focusMain = authStatus === 'authenticated' && route !== next;
+    focusComposerOnOpen = route === 'login' && (next === 'home' || next === 'notes');
+    const focusMain = authStatus === 'authenticated' && route !== next && !focusComposerOnOpen;
     const path = pathForRoute(next);
     if (window.location.pathname !== path) {
       saveMemoScroll();
@@ -337,6 +340,7 @@
             <NotesPage
               listView={memoView}
               onOpenArchive={() => navigate('archive')}
+              {focusComposerOnOpen}
               {focusSearchRequested}
               onSearchFocused={() => (focusSearchRequested = false)}
               {session}

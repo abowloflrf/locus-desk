@@ -9,7 +9,13 @@
   import type { Note } from '../api/types';
   import { getMemoDrafts } from '../memo-drafts';
 
-  let { onCreate }: { onCreate: (content: string) => Promise<Note> } = $props();
+  let {
+    focusOnOpen = false,
+    onCreate,
+  }: {
+    focusOnOpen?: boolean;
+    onCreate: (content: string) => Promise<Note>;
+  } = $props();
 
   const drafts = getMemoDrafts();
   const draftKey = 'new';
@@ -21,7 +27,12 @@
   let textarea = $state<HTMLTextAreaElement | null>(null);
 
   onMount(() => {
-    void tick().then(resizeTextarea);
+    void tick().then(() => {
+      resizeTextarea();
+      if (focusOnOpen && document.activeElement === document.body) {
+        textarea?.focus({ preventScroll: true });
+      }
+    });
   });
 
   function updateContent(value: string): void {
