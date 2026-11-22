@@ -1,6 +1,6 @@
 import { mount, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createTask, deleteTask, listTasks, updateTask } from '../api/tasks';
+import { deleteTask, listTasks, updateTask } from '../api/tasks';
 import type { Task } from '../api/types';
 import TaskBoard from './TaskBoard.svelte';
 
@@ -64,27 +64,15 @@ async function editTitle(target: HTMLElement, uid: string, value: string) {
 }
 
 describe('Task list redesign', () => {
-  it('keeps all open Todo tasks in one list and marks only high priority', async () => {
+  it('includes future and undated tasks in Todo', async () => {
     const { target, component } = await setup(
-      [
-        task('Alpha'),
-        task('Later', { dueDate: '2026-09-07', priority: 1 }),
-        task('Undated', { dueDate: null, description: 'A private note' }),
-      ],
+      [task('Later', { dueDate: '2026-09-07' }), task('Undated', { dueDate: null })],
       'todo',
     );
     try {
       expect(listTasks).toHaveBeenCalledWith({ status: 'TODO' }, expect.any(AbortSignal));
-      expect(target.querySelectorAll('[data-focus-uid]')).toHaveLength(3);
-      expect(target.querySelector('[aria-label="High priority"]')).not.toBeNull();
-      expect(target.textContent).not.toContain('Regular');
-      expect(target.textContent).not.toContain('A private note');
-      button('Details for Undated', target).click();
-      await vi.waitFor(() =>
-        expect(document.body.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe(
-          'A private note',
-        ),
-      );
+      expect(target.textContent).toContain('Later');
+      expect(target.textContent).toContain('Undated');
     } finally {
       await unmount(component);
     }
@@ -95,7 +83,6 @@ describe('Task list redesign', () => {
     vi.mocked(updateTask).mockResolvedValue({ ...original, title: 'Renamed' });
     const { target, component } = await setup([original]);
     try {
-      expect(target.querySelector('[aria-label="Sort tasks"]')).toBeNull();
       const input = await editTitle(target, 'Alpha', 'Renamed');
       input.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),

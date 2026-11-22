@@ -1,9 +1,9 @@
 import type { Language } from '../api/settings';
-import type { Note, Task } from '../api/types';
+import type { Note } from '../api/types';
 
 const dateFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
-export interface NoteGroup {
+interface NoteGroup {
   key: string;
   label: string;
   items: Note[];
@@ -61,36 +61,6 @@ export function formatCompactDate(
   language: Language = 'en',
 ): string {
   return getFormatter(timeZone, 'compact', language).format(new Date(value));
-}
-
-export function formatTodayLabel(today: string): string {
-  return new Intl.DateTimeFormat('en', {
-    day: 'numeric',
-    month: 'short',
-    timeZone: 'UTC',
-    weekday: 'short',
-  }).format(new Date(`${today}T00:00:00Z`));
-}
-
-export function taskDateLabel(task: Task, today: string): string | null {
-  if (!task.dueDate) return null;
-  if (task.dueDate === today) return task.dueTime ?? 'Today';
-
-  const date = new Intl.DateTimeFormat('en', {
-    day: 'numeric',
-    month: 'short',
-    timeZone: 'UTC',
-  }).format(new Date(`${task.dueDate}T00:00:00Z`));
-
-  if (task.status === 'TODO' && task.dueDate < today) {
-    return task.dueTime ? `Overdue · ${date} · ${task.dueTime}` : `Overdue · ${date}`;
-  }
-
-  return task.dueTime ? `${date} · ${task.dueTime}` : date;
-}
-
-export function isTaskOverdue(task: Task, today: string): boolean {
-  return task.status === 'TODO' && Boolean(task.dueDate && task.dueDate < today);
 }
 
 function getFormatter(

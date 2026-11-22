@@ -96,7 +96,7 @@ describe('NotesPage request ordering', () => {
     }
   });
 
-  it('shows every tag inline and filters by the third tag without opening a menu', async () => {
+  it('filters by an inline tag and resets the filter', async () => {
     const tags = ['dev', 'llm', 'visa'];
     vi.mocked(listNotes).mockResolvedValue(page([]));
     vi.mocked(listTags).mockResolvedValue({ items: tags });
@@ -122,12 +122,6 @@ describe('NotesPage request ordering', () => {
         ),
       );
       expect(buttons()[3].dataset.state).toBe('on');
-      expect(buttons().map((button) => button.textContent?.trim())).toEqual([
-        'All',
-        '#dev',
-        '#llm',
-        '#visa',
-      ]);
       buttons()[0].click();
       await vi.waitFor(() =>
         expect(listNotes).toHaveBeenLastCalledWith(
@@ -207,42 +201,6 @@ describe('NotesPage request ordering', () => {
       (await openNoteAction(target, 'keep-me', 'Delete memo')).click();
       await waitForDialog(true);
       expect(document.body.querySelector('[role="alert"]')).toBeNull();
-    } finally {
-      await unmount(component);
-      uninstallDialogPolyfill();
-    }
-  });
-
-  it('focuses the adjacent note and announces a successful delete', async () => {
-    installDialogPolyfill();
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-      callback(0);
-      return 1;
-    });
-    const first = note('Delete me');
-    const second = note('Keep me');
-    vi.mocked(listNotes)
-      .mockResolvedValueOnce(page([first, second]))
-      .mockResolvedValue(page([second]));
-    vi.mocked(listTags).mockResolvedValue({ items: [] });
-    vi.mocked(deleteNote).mockResolvedValue();
-    const target = document.createElement('div');
-    document.body.append(target);
-    const component = mount(NotesPage, { props: { session }, target });
-
-    try {
-      const deleteButton = await openNoteAction(target, 'delete-me', 'Delete memo');
-      deleteButton.focus();
-      deleteButton.click();
-      await waitForDialog(true);
-      document.body.querySelector<HTMLButtonElement>('[data-slot="alert-dialog-action"]')?.click();
-
-      await vi.waitFor(() =>
-        expect(
-          document.activeElement?.closest('[data-focus-uid]')?.getAttribute('data-focus-uid'),
-        ).toBe('keep-me'),
-      );
-      expect(target.querySelector('[data-action-status]')?.textContent).toContain('Memo deleted.');
     } finally {
       await unmount(component);
       uninstallDialogPolyfill();

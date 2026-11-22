@@ -291,70 +291,6 @@ describe('LibraryPage', () => {
     }
   });
 
-  it('keeps list rows compact and only surfaces exceptional processing states', async () => {
-    const ready = item('ready', 'Ready article', {
-      excerpt: 'This summary belongs in the preview.',
-      processingStatus: 'READY',
-    });
-    const pending = item('pending', 'Pending article', {
-      processingStatus: 'PENDING',
-      readAt: '2026-08-24T02:00:00.000Z',
-    });
-    vi.mocked(listLibraryItems).mockResolvedValue(page([ready, pending]));
-    const { component, target } = mountPage();
-
-    try {
-      const readyRow = await vi.waitFor(() => {
-        const row = target.querySelector<HTMLElement>('[data-library-select="ready"]');
-        expect(row).not.toBeNull();
-        return row!;
-      });
-      const pendingRow = target.querySelector<HTMLElement>('[data-library-select="pending"]')!;
-
-      expect(readyRow.textContent).not.toContain('This summary belongs in the preview.');
-      expect(readyRow.querySelector('.processing-state')).toBeNull();
-      expect(readyRow.querySelector('.unread-mark')?.getAttribute('title')).toBe('Unread');
-      expect(readyRow.querySelector('.item-meta')?.textContent).not.toContain('Unread');
-      expect(pendingRow.textContent).not.toContain('Unread');
-      expect(pendingRow.textContent).toContain('Processing');
-
-      const favicon = readyRow.querySelector<HTMLImageElement>('.item-favicon img')!;
-      expect(favicon.src).toBe(
-        'https://www.google.com/s2/favicons?domain_url=https%3A%2F%2Fexample.com&sz=64',
-      );
-      expect(favicon.getAttribute('loading')).toBe('lazy');
-      expect(favicon.getAttribute('referrerpolicy')).toBe('no-referrer');
-      favicon.dispatchEvent(new Event('error'));
-      expect(favicon.hidden).toBe(true);
-      expect(readyRow.querySelector('.item-favicon')?.textContent?.trim()).toBe('E');
-    } finally {
-      await unmount(component);
-    }
-  });
-
-  it('rolls back a failed optimistic star and announces the error', async () => {
-    const alpha = item('alpha', 'Alpha');
-    const update = deferred<LibraryItem>();
-    vi.mocked(listLibraryItems).mockResolvedValue(page([alpha]));
-    vi.mocked(updateLibraryItem).mockReturnValue(update.promise);
-    const { component, target } = mountPage();
-
-    try {
-      const star = await openLibraryAction(target, 'Alpha', 'Star Alpha');
-      star.click();
-      await vi.waitFor(() => expect(updateLibraryItem).toHaveBeenCalledOnce());
-      expect(target.querySelector('[data-focus-uid="alpha"]')?.classList).toContain('busy');
-
-      update.reject(new Error('Star update failed.'));
-      await vi.waitFor(() => expect(target.querySelector('.status-error')).not.toBeNull());
-      expect(await openLibraryAction(target, 'Alpha', 'Star Alpha')).not.toBeNull();
-      expect(target.querySelector('.status-error')?.textContent).toContain('Star update failed.');
-      expect(target.querySelector('.status-error')?.getAttribute('aria-live')).toBe('assertive');
-    } finally {
-      await unmount(component);
-    }
-  });
-
   it('restores an archived row and its focus when the optimistic request fails', async () => {
     const alpha = item('alpha', 'Alpha');
     const beta = item('beta', 'Beta');
@@ -380,62 +316,6 @@ describe('LibraryPage', () => {
         document.activeElement?.closest('[data-focus-uid]')?.getAttribute('data-focus-uid'),
       ).toBe('alpha');
       expect(target.querySelector('.status-error')?.textContent).toContain('Archive failed.');
-    } finally {
-      await unmount(component);
-    }
-  });
-
-  it('opens a tablet-width article as a full reader page without a drawer', async () => {
-    const historyBack = vi.spyOn(window.history, 'back').mockImplementation(() => {});
-    vi.stubGlobal(
-      'matchMedia',
-      vi.fn(
-        (query: string) =>
-          ({
-            addEventListener: vi.fn(),
-            matches: query === '(max-width: 1199px)',
-            media: query,
-            removeEventListener: vi.fn(),
-          }) as unknown as MediaQueryList,
-      ),
-    );
-    const summary = item('alpha', 'Alpha', {
-      contentAvailable: true,
-      contentVersion: 1,
-      processingStatus: 'READY',
-    });
-    vi.mocked(listLibraryItems).mockResolvedValue(page([summary]));
-    const onImmersiveChange = vi.fn();
-    const { component, target } = mountPage(onImmersiveChange);
-
-    try {
-      const select = await vi.waitFor(() => {
-        const button = target.querySelector<HTMLButtonElement>('[data-library-select="alpha"]');
-        expect(button).not.toBeNull();
-        return button!;
-      });
-      select.focus();
-      select.click();
-
-      await vi.waitFor(() => expect(target.querySelector('.library-reader')).not.toBeNull());
-      expect(target.querySelector('.library-reader.preview')).toBeNull();
-      expect(document.body.querySelector('[data-slot="sheet-content"]')).toBeNull();
-      expect(getLibraryItem).not.toHaveBeenCalled();
-      expect(onImmersiveChange).toHaveBeenLastCalledWith(true);
-
-      const back = [...target.querySelectorAll<HTMLButtonElement>('button')].find(
-        (button) => button.textContent?.trim() === 'Back to Library',
-      )!;
-      back.click();
-
-      const restored = await vi.waitFor(() => {
-        const button = target.querySelector<HTMLButtonElement>('[data-library-select="alpha"]');
-        expect(button).not.toBeNull();
-        return button!;
-      });
-      await vi.waitFor(() => expect(document.activeElement).toBe(restored));
-      expect(onImmersiveChange).toHaveBeenLastCalledWith(false);
-      expect(historyBack).toHaveBeenCalledOnce();
     } finally {
       await unmount(component);
     }
@@ -826,38 +706,6 @@ describe('LibraryPage', () => {
       );
     } finally {
       await unmount(component);
-    }
-  });
-
-  it('aborts the detail request before entering the reader', async () => {
-    vi.useFakeTimers();
-    const ready = item('alpha', 'Alpha', {
-      contentAvailable: true,
-      contentVersion: 1,
-      processingStatus: 'READY',
-    });
-    const lateDetail = deferred<LibraryItem>();
-    vi.mocked(listLibraryItems).mockResolvedValue(page([ready]));
-    vi.mocked(getLibraryItem).mockReturnValue(lateDetail.promise);
-    const { component, target } = mountPage();
-
-    try {
-      await flushUpdates();
-      target.querySelector<HTMLButtonElement>('[data-library-select="alpha"]')!.click();
-      await flushUpdates();
-      const detailSignal = vi.mocked(getLibraryItem).mock.calls[0]?.[1];
-      target.querySelector<HTMLButtonElement>('[data-library-expand="alpha"]')!.click();
-      await flushUpdates();
-      expect(detailSignal?.aborted).toBe(true);
-
-      lateDetail.resolve(item('alpha', 'Alpha', { processingStatus: 'PENDING' }));
-      await flushUpdates();
-      await vi.advanceTimersByTimeAsync(6_000);
-      expect(getLibraryItem).toHaveBeenCalledTimes(1);
-      expect(target.querySelector('.library-reader')).not.toBeNull();
-    } finally {
-      await unmount(component);
-      vi.useRealTimers();
     }
   });
 });

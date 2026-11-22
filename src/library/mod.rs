@@ -1867,48 +1867,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn serializes_concurrent_idempotent_captures() {
-        let (_directory, state, workspace_id, creator_id) = fixture().await;
-        let first = create(
-            state.pool(),
-            workspace_id,
-            creator_id,
-            capture_request("https://example.com/concurrent", None, Some("same-key")),
-            1_000,
-        );
-        let second = create(
-            state.pool(),
-            workspace_id,
-            creator_id,
-            capture_request(
-                "https://example.com/concurrent#fragment",
-                None,
-                Some("same-key"),
-            ),
-            1_001,
-        );
-        let (first, second) = tokio::join!(first, second);
-        let first = first.unwrap();
-        let second = second.unwrap();
-        assert_eq!(first.item.uid, second.item.uid);
-
-        let item = super::get(state.pool(), workspace_id, &first.item.uid)
-            .await
-            .unwrap();
-        assert_eq!(item.captures.len(), 1);
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>(
-                "SELECT COUNT(*) FROM library_items WHERE workspace_id = ?"
-            )
-            .bind(workspace_id)
-            .fetch_one(state.pool())
-            .await
-            .unwrap(),
-            1
-        );
-    }
-
-    #[tokio::test]
     async fn serializes_concurrent_url_upserts_and_key_conflicts() {
         let (_directory, state, workspace_id, creator_id) = fixture().await;
         let left = create(

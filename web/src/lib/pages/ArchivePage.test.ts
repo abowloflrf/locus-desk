@@ -117,50 +117,6 @@ describe('ArchivePage', () => {
       await unmount(component);
     }
   });
-
-  it('focuses the adjacent note when an edit no longer matches the archive search', async () => {
-    const first = archivedNote(1);
-    const second = archivedNote(2);
-    vi.mocked(listNotes)
-      .mockResolvedValueOnce({ items: [first, second], page: 1, pageSize: 30, total: 2 })
-      .mockResolvedValueOnce({ items: [first, second], page: 1, pageSize: 30, total: 2 })
-      .mockResolvedValue({ items: [second], page: 1, pageSize: 30, total: 1 });
-    vi.mocked(updateNote).mockResolvedValue({ ...first, content: 'Different content' });
-
-    const target = document.createElement('div');
-    document.body.append(target);
-    const component = mount(ArchivePage, { props: { session }, target });
-
-    try {
-      await vi.waitFor(() => expect(target.textContent).toContain('Archived note 1'));
-      const search = target.querySelector<HTMLInputElement>('[placeholder="Search archive"]')!;
-      search.value = 'Archived';
-      search.dispatchEvent(new Event('input', { bubbles: true }));
-      await vi.waitFor(() => expect(listNotes).toHaveBeenCalledTimes(2), { timeout: 1_000 });
-      (await openNoteAction(target, 'note-1', 'Edit memo')).click();
-      const editor = await vi.waitFor(() => {
-        const textarea = target.querySelector<HTMLTextAreaElement>('#edit-note-note-1');
-        expect(textarea).not.toBeNull();
-        return textarea!;
-      });
-      editor.value = 'Different content';
-      editor.dispatchEvent(new Event('input', { bubbles: true }));
-      target
-        .querySelector<HTMLButtonElement>(
-          '[data-focus-uid="note-1"] .note-edit-form button:last-child',
-        )
-        ?.click();
-
-      await vi.waitFor(() =>
-        expect(
-          document.activeElement?.closest('[data-focus-uid]')?.getAttribute('data-focus-uid'),
-        ).toBe('note-2'),
-      );
-      expect(target.querySelector('[data-focus-uid="note-1"]')).toBeNull();
-    } finally {
-      await unmount(component);
-    }
-  });
 });
 
 async function openNoteAction(

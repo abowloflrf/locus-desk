@@ -21,22 +21,6 @@
     letter-spacing: -0.025em;
   }
 
-  .page-description {
-    max-width: 480px;
-    margin: 5px 0 0;
-    color: var(--muted-foreground);
-    font-size: 13px;
-  }
-
-  .eyebrow {
-    margin-bottom: 2px;
-    color: var(--primary);
-    font-size: 11px;
-    font-weight: 650;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-
   .search-field {
     position: relative;
     display: flex;

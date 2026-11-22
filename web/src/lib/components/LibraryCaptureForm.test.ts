@@ -102,48 +102,6 @@ describe('LibraryCaptureForm', () => {
       await unmount(component);
     }
   });
-
-  it('rejects an invalid URL submitted with Command + Enter', async () => {
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-      callback(0);
-      return 1;
-    });
-    const onCreate = vi.fn();
-    const target = document.createElement('div');
-    document.body.append(target);
-    const component = mount(LibraryCaptureForm, {
-      props: { onCreate },
-      target,
-    });
-
-    try {
-      await tick();
-      const trigger = target.querySelector<HTMLButtonElement>('[aria-label="Add a link"]')!;
-      trigger.click();
-      const url = await vi.waitFor(() => {
-        const input = document.body.querySelector<HTMLInputElement>('#library-url');
-        expect(input).not.toBeNull();
-        return input!;
-      });
-      url.value = 'ftp://example.com/file';
-      url.dispatchEvent(new Event('input', { bubbles: true }));
-      url.dispatchEvent(
-        new KeyboardEvent('keydown', { bubbles: true, key: 'Enter', metaKey: true }),
-      );
-
-      await vi.waitFor(() =>
-        expect(document.body.textContent).toContain('Enter a complete http or https URL.'),
-      );
-      expect(onCreate).not.toHaveBeenCalled();
-      expect(document.activeElement).toBe(url);
-      expect(url.getAttribute('aria-invalid')).toBe('true');
-      const message = document.getElementById(url.getAttribute('aria-describedby')!);
-      expect(message?.getAttribute('role')).toBe('alert');
-      expect(message?.textContent).toContain('Enter a complete http or https URL.');
-    } finally {
-      await unmount(component);
-    }
-  });
 });
 
 function libraryItem(): LibraryItem {

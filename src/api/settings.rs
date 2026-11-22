@@ -662,7 +662,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn complete_reassembles_stream_chunks_split_mid_line() {
+    async fn complete_reassembles_stream_chunks_split_mid_line_and_utf8() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -673,19 +673,23 @@ mod tests {
             let _ = socket.read(&mut request).await.unwrap();
             socket
                 .write_all(
-                    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+                    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
                 )
                 .await
                 .unwrap();
             for part in [
-                "data: {\"choices\":[{\"delta\":{\"content\":\"Hel",
-                "lo \"}}]}\n\n: keep-alive\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"world\"}}]}\n",
-                "\ndata: [DONE]\n\n",
+                &b"data: {\"choices\":[{\"delta\":{\"content\":\"Hel"[..],
+                &b"lo \"}}]}\n\n: keep-alive\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"\xe4"
+                    [..],
+                &b"\xbd\xa0\"}}]}\n"[..],
+                &b"\ndata: [DONE]\n\n"[..],
             ] {
-                socket.write_all(part.as_bytes()).await.unwrap();
-                socket.flush().await.unwrap();
-                tokio::time::sleep(Duration::from_millis(20)).await;
+                let size = format!("{:x}\r\n", part.len());
+                socket.write_all(size.as_bytes()).await.unwrap();
+                socket.write_all(part).await.unwrap();
+                socket.write_all(b"\r\n").await.unwrap();
             }
+            socket.write_all(b"0\r\n\r\n").await.unwrap();
         });
         let result = complete(
             &format!("http://{address}/v1"),
@@ -697,51 +701,8 @@ mod tests {
             Duration::from_secs(2),
         )
         .await;
-        server.abort();
-        assert_eq!(result.unwrap().content, "Hello world");
-    }
-
-    #[tokio::test]
-    async fn complete_preserves_utf8_split_across_response_chunks() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = [0_u8; 4096];
-            let _ = socket.read(&mut request).await.unwrap();
-            socket
-                .write_all(
-                    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
-                )
-                .await
-                .unwrap();
-            socket
-                .write_all(b"data: {\"choices\":[{\"delta\":{\"content\":\"")
-                .await
-                .unwrap();
-            socket.write_all(&[0xe4]).await.unwrap();
-            socket.flush().await.unwrap();
-            tokio::time::sleep(Duration::from_millis(20)).await;
-            socket.write_all(&[0xbd, 0xa0]).await.unwrap();
-            socket
-                .write_all(b"\"}}]}\n\ndata: [DONE]\n\n")
-                .await
-                .unwrap();
-        });
-        let result = complete(
-            &format!("http://{address}/v1"),
-            "test-model",
-            "",
-            serde_json::json!([{"role": "user", "content": "hi"}]),
-            32,
-            None,
-            Duration::from_secs(2),
-        )
-        .await;
-        server.abort();
-        assert_eq!(result.unwrap().content, "你");
+        server.await.unwrap();
+        assert_eq!(result.unwrap().content, "Hello 你");
     }
 
     #[tokio::test]

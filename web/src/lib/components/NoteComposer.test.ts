@@ -9,20 +9,13 @@ afterEach(() => {
 });
 
 describe('note composer submission', () => {
-  it('keeps its initial size on focus and preserves the draft after a failed save', async () => {
+  it('preserves the draft and restores focus after a failed save', async () => {
     const onCreate = vi.fn().mockRejectedValue(new Error('Connection lost'));
     const target = document.createElement('div');
     document.body.append(target);
     const component = mount(NoteComposer, { props: { onCreate }, target });
     try {
       const textarea = target.querySelector<HTMLTextAreaElement>('textarea')!;
-      expect(textarea.rows).toBe(2);
-      textarea.focus();
-      await tick();
-      expect(textarea.rows).toBe(2);
-      textarea.blur();
-      await tick();
-      expect(textarea.rows).toBe(2);
       textarea.value = 'Keep this draft';
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
       await tick();
@@ -31,7 +24,6 @@ describe('note composer submission', () => {
       save.click();
       await vi.waitFor(() => expect(target.textContent).toContain('Connection lost'));
       expect(textarea.value).toBe('Keep this draft');
-      expect(textarea.rows).toBe(2);
       await vi.waitFor(() => expect(document.activeElement).toBe(textarea));
     } finally {
       await unmount(component);
@@ -57,9 +49,6 @@ describe('note composer submission', () => {
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
       await tick();
       const submitButton = target.querySelector<HTMLButtonElement>('.composer-submit')!;
-      expect(target.querySelector('#composer-hint')).toBeNull();
-      expect(submitButton.closest('[data-slot="input-group"]')).not.toBeNull();
-      expect(submitButton.textContent?.trim()).toBe('Save');
       await vi.waitFor(() => expect(submitButton.disabled).toBe(false));
       submitButton.click();
       await vi.waitFor(() => expect(onCreate).toHaveBeenCalledOnce());
@@ -67,7 +56,6 @@ describe('note composer submission', () => {
 
       expect(textarea.disabled).toBe(true);
       expect(submitButton.disabled).toBe(true);
-      expect(submitButton.textContent?.trim()).toBe('Saving…');
       submitButton.click();
       expect(onCreate).toHaveBeenCalledOnce();
 

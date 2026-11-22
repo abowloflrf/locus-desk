@@ -1,4 +1,4 @@
-export type WorkspaceRole = 'OWNER' | 'ADMIN' | 'MEMBER';
+type WorkspaceRole = 'OWNER' | 'ADMIN' | 'MEMBER';
 
 export interface SessionInfo {
   user: {
@@ -19,7 +19,7 @@ export interface LoginRequest {
   password: string;
 }
 
-export type NoteStatus = 'ACTIVE' | 'ARCHIVED';
+type NoteStatus = 'ACTIVE' | 'ARCHIVED';
 
 export interface Note {
   uid: string;
@@ -104,12 +104,12 @@ export interface ListTagsResponse {
   items: string[];
 }
 
-export type LibraryItemKind = 'BOOKMARK' | 'ARTICLE';
+type LibraryItemKind = 'BOOKMARK' | 'ARTICLE';
 export type LibraryItemStatus = 'ACTIVE' | 'ARCHIVED';
-export type LibraryProcessingStatus = 'NOT_FETCHED' | 'PENDING' | 'READY' | 'FAILED';
-export type LibraryRefreshStatus = 'IDLE' | 'PENDING' | 'FAILED' | 'REVIEW';
+type LibraryProcessingStatus = 'NOT_FETCHED' | 'PENDING' | 'READY' | 'FAILED';
+type LibraryRefreshStatus = 'IDLE' | 'PENDING' | 'FAILED' | 'REVIEW';
 
-export interface LibraryCapture {
+interface LibraryCapture {
   uid: string;
   selectedText: string;
   note: string;

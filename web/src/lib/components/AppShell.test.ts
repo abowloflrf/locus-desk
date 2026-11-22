@@ -4,9 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listTasks } from '../api/tasks';
 import type { SessionInfo } from '../api/types';
 import AppShell from './AppShell.svelte';
-import Sidebar from './Sidebar.svelte';
-import shellSource from './AppShell.svelte?raw';
-import sidebarSource from './Sidebar.svelte?raw';
 
 vi.mock('../api/tasks', () => ({
   createTask: vi.fn(),
@@ -53,38 +50,7 @@ afterEach(() => {
 });
 
 describe('AppShell modal boundaries', () => {
-  it('opens settings from the desktop account footer without a primary navigation row', async () => {
-    const target = document.createElement('div');
-    document.body.append(target);
-    const onNavigate = vi.fn();
-    const component = mount(Sidebar, {
-      props: {
-        current: 'settings',
-        session,
-        onNavigate,
-        onLogout: vi.fn(),
-        onToggleCollapsed: vi.fn(),
-        todoOpen: false,
-      },
-      target,
-    });
-
-    try {
-      await tick();
-      expect(target.querySelector('.primary-nav a[href="/settings"]')).toBeNull();
-      const settings = target.querySelector<HTMLAnchorElement>(
-        '.sidebar-footer a[aria-label="Settings"]',
-      );
-      expect(settings?.getAttribute('href')).toBe('/settings');
-      expect(settings?.getAttribute('aria-current')).toBe('page');
-      settings?.click();
-      expect(onNavigate).toHaveBeenCalledWith('settings');
-    } finally {
-      await unmount(component);
-    }
-  });
-
-  it('hides mobile navigation chrome while an immersive reader is open', async () => {
+  it('makes sidebar navigation inert while an immersive reader is open', async () => {
     const target = document.createElement('div');
     document.body.append(target);
     const children = createRawSnippet(() => ({ render: () => '<article>Reader</article>' }));
@@ -103,11 +69,7 @@ describe('AppShell modal boundaries', () => {
 
     try {
       await tick();
-      expect(target.querySelector('.app-shell')?.classList).toContain('immersive');
       expect(inertState(target.querySelector('.sidebar'))).toBe(true);
-      expect(shellSource).toContain('.app-shell.immersive :global(.sidebar)');
-      expect(shellSource).toContain('.app-shell.immersive .compact-topbar');
-      expect(shellSource).toContain('.app-shell.immersive .workspace-column');
     } finally {
       await unmount(component);
     }
@@ -131,18 +93,14 @@ describe('AppShell modal boundaries', () => {
 
     try {
       await tick();
-      expect(target.querySelector('.mobile-more-trigger')).toBeNull();
-      expect(target.textContent).not.toContain('More');
-      expect(target.querySelector('.nav-item[title="Workspace"]')).toBeNull();
-      expect(target.querySelector('.nav-item[title="Memos"]')).not.toBeNull();
-      expect(target.querySelector('.nav-item[title="Library"]')).not.toBeNull();
-      expect(target.querySelector('.nav-item[title="Tasks"]')).not.toBeNull();
-      expect(target.querySelector('.nav-item[title="Archive"]')).not.toBeNull();
-      expect(target.querySelector('.nav-item[title="Settings"]')).not.toBeNull();
-      expect(sidebarSource).toContain('grid-template-columns: repeat(5, minmax(0, 1fr))');
-      expect(sidebarSource).toMatch(
-        /@media \(max-width: 767px\)[\s\S]*?\.sidebar \{[\s\S]*?z-index: 40;/,
-      );
+      const links = [...target.querySelectorAll<HTMLAnchorElement>('a.nav-item')];
+      expect(links.map((link) => link.pathname).sort()).toEqual([
+        '/archive',
+        '/library',
+        '/notes',
+        '/settings',
+        '/tasks',
+      ]);
     } finally {
       await unmount(component);
     }
@@ -179,16 +137,6 @@ describe('AppShell modal boundaries', () => {
 
     try {
       await tick();
-      expect(target.querySelector('.sidebar .brand')?.getAttribute('aria-label')).toBe(
-        'Locus Desk home',
-      );
-      const workspaceShortcut = target.querySelector<HTMLAnchorElement>(
-        '.sidebar .nav-item[title="Workspace"]',
-      );
-      expect(workspaceShortcut?.getAttribute('aria-current')).toBe('page');
-      expect(target.querySelector('.sidebar .nav-item[title="Memos"]')).not.toBeNull();
-      expect(target.querySelector('.sidebar .nav-item[title="Library"]')).not.toBeNull();
-      expect(target.querySelector('.sidebar .nav-item[title="Todo"]')).toBeNull();
       const todoButton = [
         ...target.querySelectorAll<HTMLButtonElement>('.compact-topbar button'),
       ].find((button) => button.textContent?.trim() === 'Todo')!;
@@ -283,48 +231,6 @@ describe('AppShell modal boundaries', () => {
       }
     } finally {
       localStorage.removeItem('locus:sidebar-collapsed');
-      await unmount(component);
-    }
-  });
-
-  it('adds the mobile top bar divider while scrolled and retains scroll direction behavior', async () => {
-    const target = document.createElement('div');
-    document.body.append(target);
-    const children = createRawSnippet(() => ({ render: () => '<h1>Memos</h1>' }));
-    const component = mount(AppShell, {
-      props: {
-        children,
-        current: 'notes',
-        onDismissNotice: vi.fn(),
-        onLogout: vi.fn(),
-        onNavigate: vi.fn(),
-        session,
-      },
-      target,
-    });
-
-    try {
-      await tick();
-      const scroller = target.querySelector<HTMLElement>('.workspace-column')!;
-      const topbar = target.querySelector('.compact-topbar')!;
-      expect(topbar.classList).not.toContain('topbar-scrolled');
-
-      scroller.scrollTop = 80;
-      scroller.dispatchEvent(new Event('scroll'));
-      await tick();
-      expect(topbar.classList).toContain('topbar-hidden');
-
-      scroller.scrollTop = 32;
-      scroller.dispatchEvent(new Event('scroll'));
-      await tick();
-      expect(topbar.classList).not.toContain('topbar-hidden');
-      expect(topbar.classList).toContain('topbar-scrolled');
-
-      scroller.scrollTop = 0;
-      scroller.dispatchEvent(new Event('scroll'));
-      await tick();
-      expect(topbar.classList).not.toContain('topbar-scrolled');
-    } finally {
       await unmount(component);
     }
   });

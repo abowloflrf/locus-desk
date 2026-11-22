@@ -24,7 +24,7 @@ export function advanceAuthGeneration(): void {
   authGeneration += 1;
 }
 
-export interface RequestOptions extends Omit<RequestInit, 'body'> {
+interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
   skipUnauthorizedHandler?: boolean;
 }

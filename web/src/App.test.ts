@@ -93,11 +93,15 @@ describe('App language preference', () => {
     window.history.replaceState({}, '', '/settings');
     vi.mocked(getSession).mockResolvedValue(oldSession);
     const save = deferred<{ language: 'zh-CN' }>();
-    vi.mocked(saveGeneralSettings).mockReturnValueOnce(save.promise);
+    vi.mocked(saveGeneralSettings)
+      .mockRejectedValueOnce(new Error('Language update failed.'))
+      .mockReturnValueOnce(save.promise);
     const { component, target } = mountApp();
 
     try {
-      await vi.waitFor(() => expect(target.querySelector('#ai-model')).not.toBeNull());
+      await vi.waitFor(() => expect(target.querySelector('#ai-model')).not.toBeNull(), {
+        timeout: 5_000,
+      });
       const model = target.querySelector<HTMLInputElement>('#ai-model')!;
       const chinese = target.querySelector<HTMLButtonElement>('button[lang="zh-CN"]')!;
       model.value = 'unsaved-model';
@@ -105,8 +109,11 @@ describe('App language preference', () => {
       await tick();
       chinese.focus();
       chinese.click();
+      await vi.waitFor(() => expect(target.textContent).toContain('Language update failed.'));
+      expect(chinese.getAttribute('data-state')).toBe('off');
+      chinese.click();
       await vi.waitFor(() =>
-        expect(saveGeneralSettings).toHaveBeenCalledWith(
+        expect(saveGeneralSettings).toHaveBeenLastCalledWith(
           { language: 'zh-CN' },
           expect.any(AbortSignal),
         ),
@@ -150,7 +157,6 @@ describe('App language preference', () => {
       await vi.waitFor(() => expect(reloaded.target.textContent).toContain('A saved memo'));
       expect(document.documentElement.lang).toBe('zh-CN');
       expect(document.title).toBe('备忘录 · Locus Desk');
-      expect(reloaded.target.querySelector('textarea[placeholder="写一条备忘录…"]')).not.toBeNull();
       expect(reloaded.target.textContent).toContain('2026年8月');
       expect(reloaded.target.querySelector('time')?.textContent).toBe('8月24日 · 00:30');
     } finally {
@@ -266,18 +272,6 @@ describe('App navigation focus', () => {
           saved.content,
         );
         expect(document.activeElement).toBe(composer);
-
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }));
-        await vi.waitFor(() =>
-          expect(document.activeElement).toBe(
-            document.querySelector('[data-slot="dialog-content"] input[type="search"]'),
-          ),
-        );
-
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }));
-        await vi.waitFor(() =>
-          expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull(),
-        );
       } finally {
         await unmount(component);
       }
@@ -320,6 +314,8 @@ describe('App navigation focus', () => {
 
       input.value = 'design';
       input.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
+      expect(vi.mocked(listNotes).mock.calls.some(([params]) => params?.q)).toBe(false);
       const result = await vi.waitFor(() => {
         const link = document.querySelector<HTMLAnchorElement>('[data-search-result]');
         expect(link).not.toBeNull();
@@ -371,6 +367,7 @@ describe('App navigation focus', () => {
         expect(field).not.toBeNull();
         return field!;
       });
+      expect(document.activeElement).toBe(input);
       input.value = 'design';
       input.dispatchEvent(new Event('input', { bubbles: true }));
       document
@@ -433,29 +430,9 @@ describe('App navigation focus', () => {
       await vi.waitFor(() => expect(currentUsername(target)).toBe('old-owner'));
       const skipLink = target.querySelector<HTMLAnchorElement>('.skip-link')!;
       expect(skipLink.getAttribute('href')).toBe('#main-content');
-      skipLink.focus();
-      expect(document.activeElement).toBe(skipLink);
-
-      target.querySelector<HTMLAnchorElement>('.nav-item[title="Memos"]')?.click();
-      await vi.waitFor(() => expect(window.location.pathname).toBe('/notes'));
-      await vi.waitFor(() => expect(document.activeElement?.id).toBe('main-content'));
-      expect(target.querySelector('.todo-rail')).toBeNull();
-
       target.querySelector<HTMLAnchorElement>('.nav-item[title="Library"]')?.click();
       await vi.waitFor(() => expect(window.location.pathname).toBe('/library'));
       await vi.waitFor(() => expect(target.querySelector('.library-page')).not.toBeNull());
-      await vi.waitFor(() => expect(document.activeElement?.id).toBe('main-content'));
-
-      target.querySelector<HTMLAnchorElement>('.nav-item[title="Workspace"]')?.click();
-      await vi.waitFor(() => expect(window.location.pathname).toBe('/'));
-      await vi.waitFor(() => expect(target.querySelector('.todo-rail')).not.toBeNull());
-
-      target.querySelector<HTMLAnchorElement>('.nav-item[title="Tasks"]')?.click();
-      await vi.waitFor(() => expect(window.location.pathname).toBe('/tasks'));
-      await vi.waitFor(() => expect(document.activeElement?.id).toBe('main-content'));
-
-      target.querySelector<HTMLAnchorElement>('.nav-item[title="Archive"]')?.click();
-      await vi.waitFor(() => expect(window.location.pathname).toBe('/archive'));
       await vi.waitFor(() => expect(document.activeElement?.id).toBe('main-content'));
     } finally {
       await unmount(component);

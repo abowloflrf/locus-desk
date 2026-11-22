@@ -127,7 +127,6 @@
       </Button>
       <Calendar
         type="single"
-        captionLayout="dropdown"
         initialFocus
         {disabled}
         value={dueDate ? parseDate(dueDate) : undefined}

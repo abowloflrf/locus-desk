@@ -325,7 +325,6 @@ export const chineseMessages = {
   'Enter your username and password.': '请输入用户名和密码。',
   'No memos found': '未找到备忘录',
   'Your timeline is clear': '还没有备忘录',
-  'Try another keyword or tag.': '试试其他关键词或标签。',
   'Write the first thought you want to keep.': '记录一个想留住的念头。',
   'Memo archived.': '备忘录已归档。',
   'Key saved · enter a new key to replace it': '密钥已保存 · 输入新密钥即可替换',

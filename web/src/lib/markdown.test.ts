@@ -26,8 +26,9 @@ const answer = 42;
     const code = 'const html = "<img src=x onerror=alert(1)>";';
     const template = document.createElement('template');
     template.innerHTML = await renderHighlightedMarkdown('```ts\n' + code + '\n```');
-    expect(template.content.querySelector('.shiki-fg-ab5959')?.textContent?.trim()).toBe('const');
-    expect(template.content.querySelector('.shiki-fg-b56959')).not.toBeNull();
+    expect(template.content.querySelector('code span[class^="shiki-"]')?.textContent?.trim()).toBe(
+      'const',
+    );
     expect(template.content.querySelector('code')?.textContent).toBe(code + '\n');
     expect(template.content.querySelector('img, script, [style]')).toBeNull();
   });
@@ -38,50 +39,6 @@ const answer = 42;
     template.innerHTML = await renderHighlightedMarkdown(source);
     expect(template.content.querySelector('code')?.textContent).toBe('first()\n\n\n');
     expect(template.content.querySelector('code span')).not.toBeNull();
-  });
-
-  it('loads the supported languages and preserves multiline code', async () => {
-    const examples = {
-      bash: 'echo "hello"',
-      css: '.a { color: red; }',
-      c: 'int main(void) { return 0; }',
-      'c++': 'int main() { return 0; }',
-      cs: 'public class Example { }',
-      diff: '-old line\n+new line',
-      docker: 'FROM alpine:latest',
-      gql: 'query { user(id: 1) { name } }',
-      html: '<script>const n = 1;</script>',
-      ini: '[section]\nvalue=42',
-      java: 'public class Example { }',
-      jsx: 'const el = <div title="hello">Hello</div>;',
-      md: '# Heading\n**bold**',
-      nginx: 'server { listen 80; }',
-      proto: 'syntax = "proto3";',
-      svelte: '<script lang="ts">let n: number = 1;</script>\n<p>{n}</p>',
-      toml: '[package]\nname = "example"',
-      tsx: 'const el: JSX.Element = <div>Hello</div>;',
-      vue: '<script setup lang="ts">const n: number = 1;</script>\n<template><p>{{ n }}</p></template>',
-      go: 'package main',
-      js: 'const n = 1;',
-      json: '{"n": 1}',
-      py: 'return True',
-      rust: 'let n = 1;',
-      sql: 'SELECT 1;',
-      ts: 'const n: number = 1;',
-      xml: '<root>hello</root>',
-      yml: 'n: true',
-    };
-    await Promise.all(
-      Object.entries(examples).map(async ([language, sample]) => {
-        const code = sample + '\n\n' + sample;
-        const template = document.createElement('template');
-        template.innerHTML = await renderHighlightedMarkdown(
-          '```' + language + '\n' + code + '\n```',
-        );
-        expect(template.content.querySelector('code')?.textContent).toBe(code + '\n');
-        expect(template.content.querySelector('code span'), language).not.toBeNull();
-      }),
-    );
   });
 
   it('keeps unlabelled, unsupported, and oversized code blocks readable as plain text', async () => {

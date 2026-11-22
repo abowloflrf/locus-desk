@@ -203,7 +203,10 @@ mod tests {
     }
 
     #[test]
-    fn long_articles_keep_head_and_tail_within_the_prompt_budget() {
+    fn prompt_budget_keeps_short_articles_and_truncates_long_ones() {
+        let at_limit = "x".repeat(MAX_INPUT_CHARACTERS);
+        assert_eq!(summary_input(&at_limit), (at_limit, false));
+
         let text = format!("START\n{}\nEND", "m".repeat(MAX_INPUT_CHARACTERS * 2));
         let (input, truncated) = summary_input(&text);
         assert!(truncated);
@@ -220,12 +223,5 @@ mod tests {
                 .unwrap()
                 .contains("was truncated")
         );
-    }
-
-    #[test]
-    fn short_articles_are_sent_unchanged() {
-        assert_eq!(summary_input("short"), ("short".to_owned(), false));
-        let at_limit = "x".repeat(MAX_INPUT_CHARACTERS);
-        assert_eq!(summary_input(&at_limit), (at_limit, false));
     }
 }

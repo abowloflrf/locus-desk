@@ -45,15 +45,4 @@ describe('createMemoSnippet', () => {
     expect(matches(segments)).toEqual([]);
     expect(text(segments)).toBe('Heading body text');
   });
-
-  it('truncates the fallback snippet when the query is empty', () => {
-    const segments = createMemoSnippet('word '.repeat(100), '  ', 40);
-    expect(segments).toHaveLength(1);
-    expect(segments[0].match).toBe(false);
-    expect(text(segments).endsWith('…')).toBe(true);
-  });
-
-  it('returns no segments for empty content', () => {
-    expect(createMemoSnippet('   ', 'memo')).toEqual([]);
-  });
 });

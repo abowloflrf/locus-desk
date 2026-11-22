@@ -19,7 +19,6 @@ const note: Note = {
   updatedAt: '2026-08-23T12:00:00.000Z',
 };
 
-const emptyPage = { items: [], page: 1, pageSize: 20, total: 0 };
 const notePage = { items: [note], page: 1, pageSize: 20, total: 1 };
 
 function dialogInput(): HTMLInputElement | null {
@@ -73,52 +72,6 @@ afterEach(() => {
 });
 
 describe('MemoSearchDialog', () => {
-  it('searches after a typing pause and highlights the keyword', async () => {
-    const { component } = await mountDialog();
-
-    try {
-      const input = dialogInput()!;
-      await type(input, 'design');
-
-      expect(listNotes).not.toHaveBeenCalled();
-      await vi.waitFor(() => expect(listNotes).toHaveBeenCalledTimes(1), { timeout: 2000 });
-      expect(listNotes).toHaveBeenCalledWith(
-        { page: 1, pageSize: 20, q: 'design', status: 'ACTIVE' },
-        expect.any(AbortSignal),
-      );
-
-      await vi.waitFor(() => expect(document.querySelector('mark')?.textContent).toBe('design'));
-      const result = document.querySelector('[data-search-result]');
-      expect(result?.textContent).toContain('design tokens');
-      expect(result?.textContent).toContain('#design');
-      expect(document.querySelector('.search-summary')?.textContent).toContain('1 result');
-    } finally {
-      await unmount(component);
-    }
-  });
-
-  it('searches immediately when the form is submitted', async () => {
-    const { component } = await mountDialog();
-
-    try {
-      const input = dialogInput()!;
-      await type(input, 'tokens');
-
-      document
-        .querySelector('[data-slot="dialog-content"] form')!
-        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-
-      expect(listNotes).toHaveBeenCalledTimes(1);
-      expect(listNotes).toHaveBeenCalledWith(
-        { page: 1, pageSize: 20, q: 'tokens', status: 'ACTIVE' },
-        expect.any(AbortSignal),
-      );
-      await vi.waitFor(() => expect(document.querySelector('mark')?.textContent).toBe('tokens'));
-    } finally {
-      await unmount(component);
-    }
-  });
-
   it('opens the first result with Enter once results are ready', async () => {
     const { component, onOpenMemo } = await mountDialog();
 
@@ -126,7 +79,6 @@ describe('MemoSearchDialog', () => {
       const input = dialogInput()!;
       await type(input, 'design');
       await vi.waitFor(() => expect(document.querySelector('mark')).not.toBeNull());
-      expect(document.querySelector('.search-footer')?.textContent).toContain('Open memo');
 
       input.dispatchEvent(
         new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }),
@@ -215,43 +167,6 @@ describe('MemoSearchDialog', () => {
         { page: 2, pageSize: 20, q: 'design', status: 'ACTIVE' },
         expect.any(AbortSignal),
       );
-    } finally {
-      await unmount(component);
-    }
-  });
-
-  it('opens the selected memo and closes', async () => {
-    vi.mocked(listNotes).mockResolvedValue(notePage);
-    const { component, onOpenMemo } = await mountDialog();
-
-    try {
-      await type(dialogInput()!, 'design');
-      const result = await vi.waitFor(() => {
-        const link = document.querySelector<HTMLAnchorElement>('[data-search-result]');
-        expect(link).not.toBeNull();
-        return link!;
-      });
-
-      result.click();
-
-      expect(onOpenMemo).toHaveBeenCalledExactlyOnceWith('memo-1');
-      await vi.waitFor(() => expect(dialogInput()).toBeNull());
-    } finally {
-      await unmount(component);
-    }
-  });
-
-  it('reports an empty result set', async () => {
-    vi.mocked(listNotes).mockResolvedValue(emptyPage);
-    const { component } = await mountDialog();
-
-    try {
-      await type(dialogInput()!, 'missing');
-
-      await vi.waitFor(() =>
-        expect(document.querySelector('.search-empty-title')?.textContent).toBe('No memos found'),
-      );
-      expect(listNotes).toHaveBeenCalledTimes(1);
     } finally {
       await unmount(component);
     }

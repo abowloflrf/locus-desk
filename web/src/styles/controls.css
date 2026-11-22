@@ -1,6 +1,6 @@
 @layer utilities {
   @media (max-width: 767px), (pointer: coarse) {
-    :root :is([data-slot='button'], [data-slot='toggle-group-item'], [data-slot='toggle']) {
+    :root :is([data-slot='button'], [data-slot='toggle-group-item']) {
       min-height: 44px;
       min-width: 44px;
     }
@@ -14,13 +14,7 @@
       height: auto;
     }
 
-    :root
-      :is(
-        [data-slot='dropdown-menu-item'],
-        [data-slot='dropdown-menu-checkbox-item'],
-        [data-slot='dropdown-menu-radio-item'],
-        [data-slot='dropdown-menu-sub-trigger']
-      ) {
+    :root :is([data-slot='dropdown-menu-item'], [data-slot='dropdown-menu-radio-item']) {
       min-height: 44px;
     }
 

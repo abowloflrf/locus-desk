@@ -26,7 +26,7 @@ export function testAiSettings(
 
 export type Language = 'zh-CN' | 'en';
 
-export interface GeneralSettings {
+interface GeneralSettings {
   language: Language;
 }
 

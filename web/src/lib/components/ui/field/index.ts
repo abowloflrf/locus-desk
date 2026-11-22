@@ -1,33 +1,6 @@
-import Content from './field-content.svelte';
-import Description from './field-description.svelte';
-import Error from './field-error.svelte';
-import Group from './field-group.svelte';
-import Label from './field-label.svelte';
-import Legend from './field-legend.svelte';
-import Separator from './field-separator.svelte';
-import Set from './field-set.svelte';
-import Title from './field-title.svelte';
-import Field from './field.svelte';
-
-export {
-  Field,
-  Set,
-  Legend,
-  Group,
-  Content,
-  Label,
-  Title,
-  Description,
-  Separator,
-  Error,
-  //
-  Set as FieldSet,
-  Legend as FieldLegend,
-  Group as FieldGroup,
-  Content as FieldContent,
-  Label as FieldLabel,
-  Title as FieldTitle,
-  Description as FieldDescription,
-  Separator as FieldSeparator,
-  Error as FieldError,
-};
+export { default as Field } from './field.svelte';
+export { default as Group, default as FieldGroup } from './field-group.svelte';
+export { default as Label } from './field-label.svelte';
+export { default as Title } from './field-title.svelte';
+export { default as Description } from './field-description.svelte';
+export { default as Error } from './field-error.svelte';

@@ -102,7 +102,8 @@ pub async fn run_worker(state: AppState, mut shutdown: watch::Receiver<bool>) {
     }
 }
 
-pub async fn process_one<F: PageFetcher + ?Sized>(
+#[cfg(test)]
+pub(crate) async fn process_one<F: PageFetcher + ?Sized>(
     pool: &SqlitePool,
     fetcher: &F,
     worker_id: &str,

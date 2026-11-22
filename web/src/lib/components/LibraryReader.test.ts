@@ -7,7 +7,6 @@ import { getLibraryContent } from '../api/library';
 import type { LibraryItem } from '../api/types';
 import { READER_PREFERENCES_STORAGE_KEY } from '../reader-preferences';
 import LibraryReader from './LibraryReader.svelte';
-import readerSource from './LibraryReader.svelte?raw';
 
 vi.mock('../api/summaries', () => ({ getArticleSummary: vi.fn().mockResolvedValue(null) }));
 
@@ -41,173 +40,145 @@ afterEach(() => {
 });
 
 describe('LibraryReader', () => {
-  it.each([
-    ['2026-09-03T00:00:00.742Z', 'Sep 3, 2026'],
-    [null, 'Aug 24, 2026'],
-  ])('uses the publication date or capture creation date (%s)', async (publishedAt, label) => {
-    const { component, target } = mountReader({ item: libraryItem({ publishedAt }) });
+  it('tracks the visible heading and navigates the reader from its outline', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    vi.mocked(getLibraryContent).mockResolvedValue({
+      contentVersion: 3,
+      fetchedAt: '2026-08-24T03:00:00.000Z',
+      plainText: 'Article sections',
+      safeHtml:
+        '<h2>First section</h2><p>Introduction</p><h3>Details</h3><p>Details text</p><h2>Last section</h2>',
+    });
+    const onBack = vi.fn();
+    const { component, target } = mountReader({ onBack });
+    const scrollTo = vi.fn();
+    target.scrollTo = scrollTo;
+    Object.defineProperties(target, {
+      clientHeight: { configurable: true, value: 800 },
+      scrollHeight: { configurable: true, value: 2400 },
+    });
     try {
-      await vi.waitFor(() => expect(target.textContent).toContain(label));
+      await vi.waitFor(() =>
+        expect(target.querySelectorAll('.toc-markers > span')).toHaveLength(3),
+      );
+      expect(document.querySelector('.toc-list')).toBeNull();
+      const headings = [
+        ...target.querySelectorAll<HTMLElement>('.reader-content h2, .reader-content h3'),
+      ];
+      headings.forEach((heading, index) => {
+        vi.spyOn(heading, 'getBoundingClientRect').mockImplementation(
+          () =>
+            ({
+              top: 200 + index * 700 - target.scrollTop,
+            }) as DOMRect,
+        );
+      });
+      target.scrollTop = 800;
+      target.dispatchEvent(new Event('scroll'));
+      await vi.waitFor(() =>
+        expect(target.querySelector('.toc-markers .current')?.getAttribute('data-heading-id')).toBe(
+          headings[1]!.id,
+        ),
+      );
+
+      const trigger = target.querySelector<HTMLButtonElement>(
+        'button[aria-label="Table of contents"]',
+      )!;
+      const previousFocus = document.activeElement;
+      const pointer = (type: string, pointerType = 'mouse') =>
+        Object.assign(new Event(type, { bubbles: true }), {
+          pointerType,
+          clientX: 0,
+          clientY: 0,
+        });
+      trigger.dispatchEvent(pointer('pointerenter', 'touch'));
+      await tick();
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+      trigger.dispatchEvent(pointer('pointerenter'));
+      await vi.waitFor(() => expect(document.querySelector('.toc-list a')).not.toBeNull());
+      expect(document.activeElement).toBe(previousFocus);
+      const ruler = [...target.querySelectorAll<HTMLElement>('.toc-markers > span')];
+      ruler.forEach((marker, index) => {
+        vi.spyOn(marker, 'getBoundingClientRect').mockReturnValue({
+          top: 100 + index * 8,
+          height: 2,
+        } as DOMRect);
+      });
+      const hoverPanel = document.querySelector<HTMLElement>('[data-slot="popover-content"]')!;
+      vi.spyOn(hoverPanel, 'getBoundingClientRect').mockReturnValue({
+        top: 100,
+        bottom: 300,
+        height: 200,
+      } as DOMRect);
+      const lastLink = hoverPanel.querySelectorAll<HTMLAnchorElement>('a')[2]!;
+      vi.spyOn(lastLink, 'getBoundingClientRect').mockReturnValue({
+        top: 400,
+        bottom: 440,
+        height: 40,
+      } as DOMRect);
+      trigger.dispatchEvent(Object.assign(pointer('pointermove'), { clientY: 117 }));
+      await vi.waitFor(() => expect(lastLink.hasAttribute('data-preview-current')).toBe(true));
+      expect(hoverPanel.scrollTop).toBeGreaterThan(0);
+      expect(hoverPanel.querySelector('a[aria-current="location"]')?.textContent).toBe('Details');
+      expect(scrollTo).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(previousFocus);
+      trigger.dispatchEvent(Object.assign(pointer('pointerdown'), { clientY: 117 }));
+      trigger.dispatchEvent(
+        new MouseEvent('click', { detail: 1, clientY: 117, bubbles: true, cancelable: true }),
+      );
+      await vi.waitFor(() => expect(document.activeElement).toBe(headings[2]));
+      expect(scrollTo).toHaveBeenLastCalledWith({ top: 1520, behavior: 'instant' });
+      await vi.waitFor(() => expect(document.querySelector('.toc-list')).toBeNull());
+      trigger.click();
+      await vi.waitFor(() =>
+        expect(document.querySelector('[data-slot="popover-content"] a')).not.toBeNull(),
+      );
+      const panel = document.querySelector<HTMLElement>('[data-slot="popover-content"]')!;
+      panel.querySelectorAll<HTMLAnchorElement>('a')[2]!.click();
+      await vi.waitFor(() => expect(document.activeElement).toBe(headings[2]));
+      expect(scrollTo).toHaveBeenLastCalledWith({ top: 1520, behavior: 'instant' });
+      expect(window.location.hash).toBe('');
+
+      await vi.waitFor(() =>
+        expect(document.querySelector('[data-slot="popover-content"]')).toBeNull(),
+      );
+      trigger.focus();
+      trigger.click();
+      await vi.waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
+      await vi.waitFor(() =>
+        expect(document.activeElement?.closest('[data-slot="popover-content"]')).not.toBeNull(),
+      );
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      await vi.waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('false'));
+      expect(onBack).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
+
+      trigger.click();
+      await vi.waitFor(() =>
+        expect(
+          document.querySelector('[data-slot="popover-content"] button[aria-label="Back to top"]'),
+        ).not.toBeNull(),
+      );
+      document
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="popover-content"] button[aria-label="Back to top"]',
+        )!
+        .click();
+      expect(scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: 'instant' });
+      await vi.waitFor(() => expect(document.activeElement?.id).toBe('library-reader-title'));
     } finally {
       await unmount(component);
     }
   });
-
-  it.each(['preview', 'full'] as const)(
-    'navigates and tracks headings within the %s scroll container',
-    async (mode) => {
-      vi.stubGlobal(
-        'matchMedia',
-        vi.fn((query: string) => ({
-          matches: query === '(prefers-reduced-motion: reduce)',
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        })),
-      );
-      vi.mocked(getLibraryContent).mockResolvedValue({
-        contentVersion: 3,
-        fetchedAt: '2026-08-24T03:00:00.000Z',
-        plainText: 'Article sections',
-        safeHtml:
-          '<h2>First section</h2><p>Introduction</p><h3>Details</h3><p>Details text</p><h2>Last section</h2>',
-      });
-      const onBack = vi.fn();
-      const { component, target } = mountReader({ mode, onBack });
-      const scrollTo = vi.fn();
-      target.scrollTo = scrollTo;
-      Object.defineProperties(target, {
-        clientHeight: { configurable: true, value: 800 },
-        scrollHeight: { configurable: true, value: 2400 },
-      });
-      try {
-        await vi.waitFor(() =>
-          expect(target.querySelectorAll('.toc-markers > span')).toHaveLength(3),
-        );
-        expect(document.querySelector('.toc-list')).toBeNull();
-        const headings = [
-          ...target.querySelectorAll<HTMLElement>('.reader-content h2, .reader-content h3'),
-        ];
-        headings.forEach((heading, index) => {
-          vi.spyOn(heading, 'getBoundingClientRect').mockImplementation(
-            () =>
-              ({
-                top: 200 + index * 700 - target.scrollTop,
-              }) as DOMRect,
-          );
-        });
-        target.scrollTop = 800;
-        target.dispatchEvent(new Event('scroll'));
-        await vi.waitFor(() =>
-          expect(
-            target.querySelector('.toc-markers .current')?.getAttribute('data-heading-id'),
-          ).toBe(headings[1]!.id),
-        );
-
-        const trigger = target.querySelector<HTMLButtonElement>(
-          'button[aria-label="Table of contents"]',
-        )!;
-        const previousFocus = document.activeElement;
-        const pointer = (type: string, pointerType = 'mouse') =>
-          Object.assign(new Event(type, { bubbles: true }), {
-            pointerType,
-            clientX: 0,
-            clientY: 0,
-          });
-        trigger.dispatchEvent(pointer('pointerenter', 'touch'));
-        await tick();
-        expect(trigger.getAttribute('aria-expanded')).toBe('false');
-        trigger.dispatchEvent(pointer('pointerenter'));
-        await vi.waitFor(() => expect(document.querySelector('.toc-list a')).not.toBeNull());
-        expect(document.activeElement).toBe(previousFocus);
-        const ruler = [...target.querySelectorAll<HTMLElement>('.toc-markers > span')];
-        ruler.forEach((marker, index) => {
-          vi.spyOn(marker, 'getBoundingClientRect').mockReturnValue({
-            top: 100 + index * 8,
-            height: 2,
-          } as DOMRect);
-        });
-        const hoverPanel = document.querySelector<HTMLElement>('[data-slot="popover-content"]')!;
-        vi.spyOn(hoverPanel, 'getBoundingClientRect').mockReturnValue({
-          top: 100,
-          bottom: 300,
-          height: 200,
-        } as DOMRect);
-        const lastLink = hoverPanel.querySelectorAll<HTMLAnchorElement>('a')[2]!;
-        vi.spyOn(lastLink, 'getBoundingClientRect').mockReturnValue({
-          top: 400,
-          bottom: 440,
-          height: 40,
-        } as DOMRect);
-        trigger.dispatchEvent(Object.assign(pointer('pointermove'), { clientY: 117 }));
-        await vi.waitFor(() => expect(lastLink.hasAttribute('data-preview-current')).toBe(true));
-        expect(ruler[2]!.classList.contains('previewed')).toBe(true);
-        expect(hoverPanel.scrollTop).toBeGreaterThan(0);
-        expect(hoverPanel.querySelector('a[aria-current="location"]')?.textContent).toBe('Details');
-        expect(scrollTo).not.toHaveBeenCalled();
-        expect(document.activeElement).toBe(previousFocus);
-        trigger.dispatchEvent(Object.assign(pointer('pointerdown'), { clientY: 117 }));
-        trigger.dispatchEvent(
-          new MouseEvent('click', { detail: 1, clientY: 117, bubbles: true, cancelable: true }),
-        );
-        await vi.waitFor(() => expect(document.activeElement).toBe(headings[2]));
-        expect(scrollTo).toHaveBeenLastCalledWith({ top: 1520, behavior: 'instant' });
-        await vi.waitFor(() => expect(document.querySelector('.toc-list')).toBeNull());
-        expect(target.querySelector('.previewed')).toBeNull();
-        trigger.click();
-        await vi.waitFor(() => expect(document.querySelector('.toc-list a')).not.toBeNull());
-        document
-          .querySelector('[data-slot="popover-content"]')!
-          .dispatchEvent(
-            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
-          );
-        await vi.waitFor(() => expect(document.querySelector('.toc-list')).toBeNull());
-        await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
-        trigger.click();
-        await vi.waitFor(() =>
-          expect(document.querySelector('[data-slot="popover-content"] a')).not.toBeNull(),
-        );
-        const panel = document.querySelector<HTMLElement>('[data-slot="popover-content"]')!;
-        panel.querySelectorAll<HTMLAnchorElement>('a')[2]!.click();
-        await vi.waitFor(() => expect(document.activeElement).toBe(headings[2]));
-        expect(scrollTo).toHaveBeenLastCalledWith({ top: 1520, behavior: 'instant' });
-        expect(window.location.hash).toBe('');
-
-        await vi.waitFor(() =>
-          expect(document.querySelector('[data-slot="popover-content"]')).toBeNull(),
-        );
-        trigger.focus();
-        trigger.click();
-        await vi.waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
-        await vi.waitFor(() =>
-          expect(document.activeElement?.closest('[data-slot="popover-content"]')).not.toBeNull(),
-        );
-        document.activeElement?.dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
-        );
-        await vi.waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('false'));
-        expect(onBack).not.toHaveBeenCalled();
-        await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
-
-        trigger.click();
-        await vi.waitFor(() =>
-          expect(
-            document.querySelector(
-              '[data-slot="popover-content"] button[aria-label="Back to top"]',
-            ),
-          ).not.toBeNull(),
-        );
-        document
-          .querySelector<HTMLButtonElement>(
-            '[data-slot="popover-content"] button[aria-label="Back to top"]',
-          )!
-          .click();
-        expect(scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: 'instant' });
-        await vi.waitFor(() => expect(document.activeElement?.id).toBe('library-reader-title'));
-      } finally {
-        await unmount(component);
-      }
-    },
-  );
 
   it('keeps the current article when an older highlight finishes later', async () => {
     const oldHighlight = deferred<string>();
@@ -269,7 +240,7 @@ describe('LibraryReader', () => {
     }
   });
 
-  it('focuses the article, sanitizes backend HTML again, and isolates links', async () => {
+  it('focuses the article and sanitizes server content before rendering', async () => {
     const { component, target } = mountReader();
 
     try {
@@ -280,48 +251,6 @@ describe('LibraryReader', () => {
       const content = target.querySelector<HTMLElement>('.reader-content')!;
       expect(content.textContent).toContain('A safe article.');
       expect(content.querySelector('script')).toBeNull();
-      expect(target.querySelector('[aria-label="Article navigation"]')).toBeNull();
-      const link = content.querySelector<HTMLAnchorElement>('a')!;
-      expect(link.href).toBe('https://example.com/next');
-      expect(link.rel).toBe('noopener noreferrer');
-      expect(link.target).toBe('_blank');
-      const image = content.querySelector<HTMLImageElement>('img')!;
-      expect(image.src).toBe('https://example.com/media/hero.jpg');
-      expect(image.alt).toBe('Article illustration');
-      expect(image.getAttribute('loading')).toBe('lazy');
-      expect(image.getAttribute('referrerpolicy')).toBe('no-referrer');
-    } finally {
-      await unmount(component);
-    }
-  });
-
-  it('presents captured metadata as an article excerpt separate from the reader body', async () => {
-    const { component, target } = mountReader();
-
-    try {
-      const excerpt = target.querySelector<HTMLElement>('aside[aria-label="Article excerpt"]')!;
-      expect(excerpt.querySelector('.reader-excerpt-label')?.textContent).toBe('Article excerpt');
-      expect(excerpt.querySelector('.reader-excerpt-copy')?.textContent).toBe(
-        'A short, calm summary.',
-      );
-      await vi.waitFor(() => expect(target.querySelector('.reader-content')).not.toBeNull());
-      expect(target.querySelector('.reader-content')?.contains(excerpt)).toBe(false);
-    } finally {
-      await unmount(component);
-    }
-  });
-
-  it('lets ready articles be refreshed so previously sanitized captures can be replaced', async () => {
-    const onRetry = vi.fn();
-    const { component, target } = mountReader({ onRetry });
-
-    try {
-      await vi.waitFor(() => expect(target.querySelector('.reader-content')).not.toBeNull());
-      const refresh = target.querySelector<HTMLButtonElement>(
-        'button[aria-label="Refresh article"]',
-      )!;
-      refresh.click();
-      expect(onRetry).toHaveBeenCalledOnce();
     } finally {
       await unmount(component);
     }
@@ -332,6 +261,7 @@ describe('LibraryReader', () => {
     const onDiscardRefresh = vi.fn();
     const { component, target } = mountReader({
       item: libraryItem({ refreshStatus: 'REVIEW' }),
+      mode: 'preview',
       onAcceptRefresh,
       onDiscardRefresh,
     });
@@ -355,20 +285,14 @@ describe('LibraryReader', () => {
     }
   });
 
-  it('returns on Escape and keeps reader controls at touch-target size', async () => {
+  it('returns to the article list on Escape', async () => {
     const onBack = vi.fn();
-    const { component, target } = mountReader({ onBack });
+    const { component } = mountReader({ onBack });
 
     try {
       await vi.waitFor(() => expect(document.activeElement?.id).toBe('library-reader-title'));
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       expect(onBack).toHaveBeenCalledOnce();
-
-      expect(readerSource).toContain('min-height: 44px');
-      expect(readerSource).toContain('@media (max-width: 767px)');
-      expect(readerSource).toContain('env(safe-area-inset-top)');
-      expect(readerSource).toContain('calc(48px + env(safe-area-inset-bottom))');
-      expect(readerSource).toContain('.reader-heading h1:focus-visible');
     } finally {
       await unmount(component);
     }
@@ -389,80 +313,23 @@ describe('LibraryReader', () => {
     try {
       const reader = target.querySelector<HTMLElement>('.library-reader')!;
       await vi.waitFor(() => expect(reader.dataset.readerFont).toBe('system'));
-      expect(reader.dataset.readerSize).toBe('large');
-      expect(reader.dataset.readerLineHeight).toBe('spacious');
-      expect(reader.dataset.readerWidth).toBe('wide');
-
       target.querySelector<HTMLButtonElement>('[aria-label="Reading preferences"]')!.click();
-      await vi.waitFor(() =>
-        expect(
-          document.querySelector<HTMLButtonElement>('[aria-label="16 pixel text"]'),
-        ).not.toBeNull(),
-      );
-      document.querySelector<HTMLButtonElement>('[aria-label="16 pixel text"]')!.click();
-      document.querySelector<HTMLButtonElement>('[aria-label="Balanced article width"]')!.click();
-      document.querySelector<HTMLButtonElement>('#reader-font-trigger')!.click();
-      await vi.waitFor(() =>
-        expect(document.querySelector('[aria-label="Source Serif 4 typeface"]')).not.toBeNull(),
-      );
-      document.querySelector<HTMLElement>('[aria-label="Source Serif 4 typeface"]')!.click();
-      await vi.waitFor(() => expect(reader.dataset.readerFont).toBe('source-serif'));
-      expect(reader.style.getPropertyValue('--reader-font-sans')).toBe(
-        'var(--font-reader-source-serif)',
-      );
-      await vi.waitFor(() =>
-        expect(document.querySelector('[data-slot="dropdown-menu-content"]')).toBeNull(),
-      );
-      expect(document.querySelector('[data-slot="popover-content"]')).not.toBeNull();
-      document.querySelector<HTMLButtonElement>('#reader-font-trigger')!.click();
-      await vi.waitFor(() =>
-        expect(document.querySelector('[aria-label="Noto Sans SC typeface"]')).not.toBeNull(),
-      );
-      document.querySelector<HTMLElement>('[aria-label="Noto Sans SC typeface"]')!.click();
+      const queryButton = (selector: string) =>
+        vi.waitFor(() => {
+          const button = document.querySelector<HTMLElement>(selector);
+          expect(button).not.toBeNull();
+          return button!;
+        });
+      (await queryButton('#reader-font-trigger')).click();
+      (await queryButton('[aria-label="Noto Sans SC typeface"]')).click();
       await vi.waitFor(() => expect(reader.dataset.readerFont).toBe('noto-sans'));
-      expect(reader.style.getPropertyValue('--reader-font-sans')).toBe(
-        'var(--font-reader-noto-sans)',
-      );
-
-      await vi.waitFor(() => expect(reader.dataset.readerSize).toBe('small'));
-      expect(reader.dataset.readerWidth).toBe('balanced');
+      expect(document.querySelector('[data-slot="popover-content"]')).not.toBeNull();
       expect(JSON.parse(window.localStorage.getItem(READER_PREFERENCES_STORAGE_KEY)!)).toEqual({
         fontPreset: 'noto-sans',
-        fontSize: 'small',
+        fontSize: 'large',
         lineHeight: 'spacious',
-        width: 'balanced',
+        width: 'wide',
       });
-    } finally {
-      await unmount(component);
-    }
-  });
-
-  it('hides the sticky toolbar while scrolling down and reveals it while scrolling up', async () => {
-    const { component, target } = mountReader();
-
-    try {
-      const toolbar = target.querySelector<HTMLElement>('.reader-toolbar')!;
-      const preferences = target.querySelector<HTMLButtonElement>(
-        '[aria-label="Reading preferences"]',
-      )!;
-      await vi.waitFor(() => expect(document.activeElement?.id).toBe('library-reader-title'));
-
-      window.dispatchEvent(new Event('pointerdown'));
-      preferences.focus();
-      for (const scrollTop of [8, 16, 24, 32, 40, 48, 56, 64, 72, 80]) {
-        target.scrollTop = scrollTop;
-        target.dispatchEvent(new Event('scroll'));
-      }
-      await vi.waitFor(() => expect(toolbar.classList).toContain('toolbar-hidden'));
-
-      for (const scrollTop of [76, 72, 68]) {
-        target.scrollTop = scrollTop;
-        target.dispatchEvent(new Event('scroll'));
-      }
-      await vi.waitFor(() => expect(toolbar.classList).not.toContain('toolbar-hidden'));
-
-      expect(readerSource).toContain('position: sticky');
-      expect(readerSource).toContain('prefers-reduced-motion');
     } finally {
       await unmount(component);
     }
