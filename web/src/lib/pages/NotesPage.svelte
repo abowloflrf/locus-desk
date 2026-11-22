@@ -1,8 +1,6 @@
 <script lang="ts">
   import { getLocale } from '$lib/locale';
 
-  import Archive from '@lucide/svelte/icons/archive';
-  import SearchField from '../components/SearchField.svelte';
   import { onMount, tick, untrack } from 'svelte';
 
   import { createNote, deleteNote, listNotes, listTags, updateNote } from '../api/notes';
@@ -39,25 +37,18 @@
   let {
     session,
     listView,
-    onOpenArchive,
     onOpenMemo,
     focusComposerOnOpen = false,
-    focusSearchRequested = false,
-    onSearchFocused,
   }: {
     session: SessionInfo;
     listView?: MemoListView;
-    onOpenArchive?: () => void;
     onOpenMemo?: OpenMemo;
     focusComposerOnOpen?: boolean;
-    focusSearchRequested?: boolean;
-    onSearchFocused?: () => void;
   } = $props();
 
   let notes = $state<Note[]>([]);
   let tags = $state<string[]>([]);
   const drafts = provideMemoDrafts(() => session);
-  let query = $state(untrack(() => listView?.query ?? ''));
   let selectedTag = $state(untrack(() => listView?.tag ?? ''));
   let resumeEditUid = $state(untrack(() => listView?.resumeEditUid));
   let page = $state(0);
@@ -72,22 +63,13 @@
   let pendingDelete = $state<Note | null>(null);
   let deleteBusy = $state(false);
   let deleteError = $state<string | null>(null);
-  let searchInput = $state<HTMLInputElement | null>(null);
   let pageElement = $state<HTMLElement>();
   let activeController: AbortController | null = null;
   let tagController: AbortController | null = null;
-  let searchTimer: ReturnType<typeof setTimeout> | null = null;
   let deleteFocusSnapshot: ListFocusSnapshot | null = null;
   let requestId = 0;
   let disposed = false;
   let tagRequestId = 0;
-
-  $effect(() => {
-    if (focusSearchRequested && searchInput) {
-      searchInput.focus();
-      onSearchFocused?.();
-    }
-  });
 
   onMount(() => {
     if (listView) listView.resumeEditUid = undefined;
@@ -111,7 +93,6 @@
       disposed = true;
       invalidateListRequest();
       tagController?.abort();
-      if (searchTimer) clearTimeout(searchTimer);
     };
   });
 
@@ -140,10 +121,7 @@
     if (load === 'reset') continuationError = null;
 
     const fetchPage = (nextPage: number) =>
-      listNotes(
-        { page: nextPage, pageSize: 30, q: query, status: 'ACTIVE', tag: selectedTag },
-        signal,
-      );
+      listNotes({ page: nextPage, pageSize: 30, status: 'ACTIVE', tag: selectedTag }, signal);
     try {
       const response =
         load === 'refresh'
@@ -198,27 +176,12 @@
     }
   }
 
-  function handleSearch(event: Event): void {
-    query = (event.currentTarget as HTMLInputElement).value;
-    if (listView) listView.query = query;
-    resetPagination();
-    if (searchTimer) clearTimeout(searchTimer);
-    invalidateListRequest();
-    loading = true;
-    searchTimer = setTimeout(() => {
-      searchTimer = null;
-      void loadNotesPage('reset');
-    }, 250);
-  }
-
   function selectTag(tag: string): void {
     selectedTag = selectedTag === tag ? '' : tag;
     handleTagFilterChange();
   }
 
   function handleTagFilterChange(): void {
-    if (searchTimer) clearTimeout(searchTimer);
-    searchTimer = null;
     if (listView) listView.tag = selectedTag;
     resetPagination();
     void loadNotesPage('reset');
@@ -372,11 +335,7 @@
   }
 
   function matchesCurrentFilter(note: Note): boolean {
-    const normalizedQuery = query.trim().toLocaleLowerCase();
-    const queryMatches =
-      !normalizedQuery || note.content.toLocaleLowerCase().includes(normalizedQuery);
-    const tagMatches = !selectedTag || note.tags.includes(selectedTag);
-    return queryMatches && tagMatches;
+    return !selectedTag || note.tags.includes(selectedTag);
   }
 
   function sortNotes(items: Note[]): Note[] {
@@ -409,38 +368,7 @@
 </script>
 
 <div bind:this={pageElement} class="page notes-page">
-  <header class="page-header notes-header">
-    <h1 class="max-md:sr-only">{$t('Memos')}</h1>
-    <SearchField
-      label={$t('Search memos')}
-      placeholder={$t('Search memos')}
-      value={query}
-      oninput={handleSearch}
-      bind:ref={searchInput}
-      shortcut="⌘K"
-    />
-    <Button
-      class="md:hidden"
-      href="/archive"
-      onclick={(event) => {
-        if (
-          !onOpenArchive ||
-          event.button !== 0 ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.altKey
-        )
-          return;
-        event.preventDefault();
-        onOpenArchive();
-      }}
-      variant="ghost"
-    >
-      <Archive data-icon="inline-start" />
-      {$t('Archive')}
-    </Button>
-  </header>
+  <h1 class="sr-only">{$t('Memos')}</h1>
 
   <NoteComposer
     focusOnOpen={focusComposerOnOpen}
@@ -498,11 +426,11 @@
     <Empty.Root>
       <Empty.Header>
         <Empty.Title
-          >{query || selectedTag ? $t('No memos found') : $t('Your timeline is clear')}</Empty.Title
+          >{selectedTag ? $t('No memos found') : $t('Your timeline is clear')}</Empty.Title
         >
         <Empty.Description
-          >{query || selectedTag
-            ? $t('Try another keyword or tag.')
+          >{selectedTag
+            ? $t('Try another tag.')
             : $t('Write the first thought you want to keep.')}</Empty.Description
         >
       </Empty.Header>
@@ -544,6 +472,10 @@
 />
 
 <style>
+  .notes-page {
+    padding-top: 32px;
+  }
+
   .tag-toolbar {
     margin-bottom: 4px;
     min-width: 0;
@@ -562,14 +494,9 @@
 
   @media (max-width: 767px) {
     .notes-page {
-      padding-top: 12px;
+      padding-top: 16px;
     }
 
-    .notes-header {
-      margin-bottom: 8px;
-    }
-
-    .notes-page :global(input[type='search']),
     .notes-page :global(#note-composer-input) {
       font-size: 14px;
       line-height: 22px;

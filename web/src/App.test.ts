@@ -150,7 +150,7 @@ describe('App language preference', () => {
       await vi.waitFor(() => expect(reloaded.target.textContent).toContain('A saved memo'));
       expect(document.documentElement.lang).toBe('zh-CN');
       expect(document.title).toBe('备忘录 · Locus Desk');
-      expect(reloaded.target.querySelector('input[placeholder="搜索备忘录"]')).not.toBeNull();
+      expect(reloaded.target.querySelector('textarea[placeholder="写一条备忘录…"]')).not.toBeNull();
       expect(reloaded.target.textContent).toContain('2026年8月');
       expect(reloaded.target.querySelector('time')?.textContent).toBe('8月24日 · 00:30');
     } finally {
@@ -269,7 +269,14 @@ describe('App navigation focus', () => {
 
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }));
         await vi.waitFor(() =>
-          expect(document.activeElement).toBe(target.querySelector('input[type="search"]')),
+          expect(document.activeElement).toBe(
+            document.querySelector('[data-slot="dialog-content"] input[type="search"]'),
+          ),
+        );
+
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }));
+        await vi.waitFor(() =>
+          expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull(),
         );
       } finally {
         await unmount(component);
@@ -277,21 +284,132 @@ describe('App navigation focus', () => {
     },
   );
 
-  it('restores the memo draft and private search when returning to a history entry', async () => {
+  it('opens the search dialog from the sidebar and navigates to a result', async () => {
+    vi.mocked(getSession).mockResolvedValue(oldSession);
+    const memo: Note = {
+      uid: 'memo-search-1',
+      content: 'Design tokens keep the interface consistent.',
+      status: 'ACTIVE',
+      pinned: false,
+      tags: [],
+      createdAt: '2026-08-23T12:00:00.000Z',
+      updatedAt: '2026-08-23T12:00:00.000Z',
+    };
+    vi.mocked(getNote).mockResolvedValue(memo);
+    vi.mocked(listNotes).mockImplementation((params = {}) =>
+      Promise.resolve(
+        params.q?.trim()
+          ? { items: [memo], page: 1, pageSize: 20, total: 1 }
+          : { items: [], page: 1, pageSize: 30, total: 0 },
+      ),
+    );
+    const { component, target } = mountApp();
+
+    try {
+      await vi.waitFor(() => expect(target.querySelector('.sidebar-search')).not.toBeNull());
+      target.querySelector<HTMLButtonElement>('.sidebar-search')!.click();
+
+      const input = await vi.waitFor(() => {
+        const field = document.querySelector<HTMLInputElement>(
+          '[data-slot="dialog-content"] input[type="search"]',
+        );
+        expect(field).not.toBeNull();
+        return field!;
+      });
+      expect(document.activeElement).toBe(input);
+
+      input.value = 'design';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const result = await vi.waitFor(() => {
+        const link = document.querySelector<HTMLAnchorElement>('[data-search-result]');
+        expect(link).not.toBeNull();
+        return link!;
+      });
+      expect(result.querySelector('mark')?.textContent).toBe('Design');
+
+      result.click();
+      await vi.waitFor(() => expect(window.location.pathname).toBe('/notes/memo-search-1'));
+      await vi.waitFor(() =>
+        expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull(),
+      );
+    } finally {
+      await unmount(component);
+    }
+  });
+
+  it('restarts an interrupted search when the dialog is reopened', async () => {
+    vi.mocked(getSession).mockResolvedValue(oldSession);
+    const memo: Note = {
+      uid: 'memo-search-2',
+      content: 'Design tokens keep the interface consistent.',
+      status: 'ACTIVE',
+      pinned: false,
+      tags: [],
+      createdAt: '2026-08-23T12:00:00.000Z',
+      updatedAt: '2026-08-23T12:00:00.000Z',
+    };
+    let searches = 0;
+    vi.mocked(listNotes).mockImplementation((params = {}) => {
+      if (!params.q?.trim()) return Promise.resolve({ items: [], page: 1, pageSize: 30, total: 0 });
+      searches += 1;
+      return searches === 1
+        ? new Promise<never>(() => {})
+        : Promise.resolve({ items: [memo], page: 1, pageSize: 20, total: 1 });
+    });
+    const { component } = mountApp();
+    const searchInput = () =>
+      document.querySelector<HTMLInputElement>('[data-slot="dialog-content"] input[type="search"]');
+    const toggleSearch = () =>
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }));
+
+    try {
+      await vi.waitFor(() => expect(document.querySelector('.sidebar-search')).not.toBeNull());
+      toggleSearch();
+
+      const input = await vi.waitFor(() => {
+        const field = searchInput();
+        expect(field).not.toBeNull();
+        return field!;
+      });
+      input.value = 'design';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document
+        .querySelector('[data-slot="dialog-content"] form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(searches).toBe(1));
+
+      toggleSearch();
+      await vi.waitFor(() =>
+        expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull(),
+      );
+
+      toggleSearch();
+      const reopened = await vi.waitFor(() => {
+        const field = searchInput();
+        expect(field).not.toBeNull();
+        return field!;
+      });
+      expect(reopened.value).toBe('design');
+
+      await vi.waitFor(() => expect(searches).toBe(2), { timeout: 3000 });
+      await vi.waitFor(() =>
+        expect(document.querySelector('[data-search-result] mark')?.textContent).toBe('Design'),
+      );
+    } finally {
+      await unmount(component);
+    }
+  });
+
+  it('restores the memo draft when returning to a history entry', async () => {
     vi.mocked(getSession).mockResolvedValue(oldSession);
     const { component, target } = mountApp();
     const getComposer = () => target.querySelector<HTMLTextAreaElement>('#note-composer-input');
-    const getSearch = () =>
-      target.querySelector<HTMLInputElement>('.notes-page input[type="search"]');
 
     try {
       await vi.waitFor(() => expect(getComposer()).not.toBeNull());
       const draft = getComposer()!;
       draft.value = 'Unsubmitted draft';
       draft.dispatchEvent(new Event('input', { bubbles: true }));
-      const search = getSearch()!;
-      search.value = 'private query';
-      search.dispatchEvent(new Event('input', { bubbles: true }));
 
       const memoEntry = window.history.state;
       target.querySelector<HTMLAnchorElement>('.nav-item[title="Tasks"]')?.click();
@@ -300,9 +418,8 @@ describe('App navigation focus', () => {
       window.dispatchEvent(new PopStateEvent('popstate'));
 
       await vi.waitFor(() => expect(getComposer()?.value).toBe('Unsubmitted draft'));
-      expect(getSearch()?.value).toBe('private query');
       expect(document.activeElement?.id).toBe('main-content');
-      expect(JSON.stringify(memoEntry)).not.toContain('private query');
+      expect(JSON.stringify(memoEntry)).not.toContain('Unsubmitted draft');
     } finally {
       await unmount(component);
     }
@@ -391,9 +508,6 @@ describe('Memo focus view', () => {
 
     try {
       await vi.waitFor(() => expect(getMore()).not.toBeNull());
-      const search = target.querySelector<HTMLInputElement>('input[type="search"]')!;
-      search.value = 'focused';
-      search.dispatchEvent(new Event('input', { bubbles: true }));
       target.querySelector<HTMLElement>('.workspace-column')!.scrollTop = 480;
 
       getMore()!.dispatchEvent(
@@ -426,9 +540,6 @@ describe('Memo focus view', () => {
       await vi.waitFor(() => expect(window.location.pathname).toBe('/notes'));
       await vi.waitFor(() => {
         expect(document.activeElement).toBe(getMore());
-        expect(target.querySelector<HTMLInputElement>('input[type="search"]')?.value).toBe(
-          'focused',
-        );
         expect(target.querySelector<HTMLElement>('.workspace-column')?.scrollTop).toBe(480);
       });
       window.history.forward();

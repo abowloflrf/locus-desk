@@ -141,37 +141,6 @@ describe('NotesPage request ordering', () => {
     }
   });
 
-  it('invalidates an in-flight list as soon as the search changes', async () => {
-    let resolveStale: ((response: ListNotesResponse) => void) | undefined;
-    const stale = new Promise<ListNotesResponse>((resolve) => {
-      resolveStale = resolve;
-    });
-    vi.mocked(listNotes)
-      .mockReturnValueOnce(stale)
-      .mockResolvedValue(page([note('Fresh result')]));
-    vi.mocked(listTags).mockResolvedValue({ items: [] });
-    const target = document.createElement('div');
-    document.body.append(target);
-    const component = mount(NotesPage, { props: { session }, target });
-
-    try {
-      await vi.waitFor(() => expect(listNotes).toHaveBeenCalledOnce());
-      const firstSignal = vi.mocked(listNotes).mock.calls[0]?.[1];
-      const search = target.querySelector<HTMLInputElement>('[placeholder="Search memos"]')!;
-      search.value = 'fresh';
-      search.dispatchEvent(new Event('input', { bubbles: true }));
-      expect(firstSignal?.aborted).toBe(true);
-
-      await vi.waitFor(() => expect(listNotes).toHaveBeenCalledTimes(2), { timeout: 1_000 });
-      await vi.waitFor(() => expect(target.textContent).toContain('Fresh result'));
-      resolveStale?.(page([note('Stale result')]));
-      await Promise.resolve();
-      expect(target.textContent).not.toContain('Stale result');
-    } finally {
-      await unmount(component);
-    }
-  });
-
   it('does not let an older tag response replace post-mutation tags', async () => {
     let resolveStaleTags: ((response: { items: string[] }) => void) | undefined;
     const staleTags = new Promise<{ items: string[] }>((resolve) => {

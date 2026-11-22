@@ -56,8 +56,8 @@
     { icon: FileText, route: 'notes' },
     { icon: ListTodo, route: 'tasks' },
     { icon: BookOpen, route: 'library' },
-    { icon: Settings, route: 'settings' },
     { icon: Archive, route: 'archive' },
+    { icon: Settings, route: 'settings' },
   ];
 
   function openRoute(event: MouseEvent, route: ProtectedRoute): void {
@@ -119,7 +119,7 @@
 
   <nav id="sidebar-navigation" class="primary-nav">
     {#each primaryItems as item}
-      {#if mobile ? item.route !== 'home' && item.route !== 'archive' : item.route !== 'settings'}
+      {#if mobile ? item.route !== 'home' : item.route !== 'settings'}
         {@const NavIcon = item.icon}
         <a
           aria-current={current === item.route ? 'page' : undefined}
@@ -279,8 +279,18 @@
     padding: 8px;
     margin-bottom: 12px;
     color: var(--muted-foreground);
+    background: var(--muted);
+    border-color: transparent;
     font-size: 13px;
     font-weight: 400;
+    transition:
+      background-color 150ms ease,
+      color 150ms ease;
+  }
+
+  .sidebar :global(.sidebar-search:hover) {
+    color: var(--foreground);
+    background: var(--accent);
   }
 
   .sidebar :global(.sidebar-search svg) {
@@ -297,6 +307,7 @@
 
   .sidebar-user {
     display: flex;
+    flex: 1;
     min-width: 0;
     gap: 8px;
     align-items: center;
@@ -344,8 +355,7 @@
   }
 
   @media (min-width: 1200px) {
-    .sidebar-header,
-    .sidebar-footer {
+    .sidebar-header {
       display: grid;
       grid-template-columns: var(--sidebar-icon-column) minmax(0, 1fr);
     }
@@ -374,13 +384,7 @@
     }
 
     .sidebar-account-actions {
-      grid-area: 1 / 1;
-      flex-direction: column;
-      align-items: center;
-    }
-
-    .sidebar-user {
-      grid-area: 1 / 2;
+      gap: 2px;
     }
 
     .nav-item > span,
@@ -392,11 +396,22 @@
 
     .sidebar.collapsed .brand,
     .sidebar.collapsed .nav-item > span,
-    .sidebar.collapsed .sidebar-user,
     .sidebar.collapsed :global(.sidebar-search-label),
     .sidebar.collapsed :global(.sidebar-search-kbd) {
       opacity: 0;
       transform: translateX(-4px);
+    }
+
+    .sidebar.collapsed .sidebar-user {
+      display: none;
+    }
+
+    .sidebar.collapsed .sidebar-footer {
+      justify-content: center;
+    }
+
+    .sidebar.collapsed .sidebar-account-actions {
+      flex-direction: column;
     }
   }
 
@@ -491,7 +506,7 @@
       z-index: 2;
       width: min(100%, 440px);
       height: var(--mobile-navigation-content-height, 56px);
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 2px;
       padding: 4px;
       margin-inline: auto;

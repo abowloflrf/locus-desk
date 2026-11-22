@@ -6,6 +6,7 @@
   import ListTodo from '@lucide/svelte/icons/list-todo';
   import LogOut from '@lucide/svelte/icons/log-out';
   import PanelLeft from '@lucide/svelte/icons/panel-left';
+  import Search from '@lucide/svelte/icons/search';
   import { onMount, tick, type Snippet } from 'svelte';
 
   import type { SessionInfo } from '../api/types';
@@ -242,6 +243,19 @@
             >
               <ListTodo data-icon="inline-start" />
               {$t('Todo')}
+            </Button>
+          {/if}
+          {#if onSearch}
+            <Button
+              aria-label={$t('Search memos')}
+              class="hidden max-[767px]:inline-flex"
+              onclick={onSearch}
+              size="icon"
+              title={$t('Search memos')}
+              type="button"
+              variant="ghost"
+            >
+              <Search />
             </Button>
           {/if}
           <Button

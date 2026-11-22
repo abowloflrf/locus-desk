@@ -113,7 +113,7 @@ describe('AppShell modal boundaries', () => {
     }
   });
 
-  it('provides mobile navigation to Memos, Library, Tasks, and Settings', async () => {
+  it('provides mobile navigation to Memos, Library, Tasks, Archive, and Settings', async () => {
     const target = document.createElement('div');
     document.body.append(target);
     const children = createRawSnippet(() => ({ render: () => '<h1>Notes</h1>' }));
@@ -137,9 +137,9 @@ describe('AppShell modal boundaries', () => {
       expect(target.querySelector('.nav-item[title="Memos"]')).not.toBeNull();
       expect(target.querySelector('.nav-item[title="Library"]')).not.toBeNull();
       expect(target.querySelector('.nav-item[title="Tasks"]')).not.toBeNull();
-      expect(target.querySelector('.nav-item[title="Archive"]')).toBeNull();
+      expect(target.querySelector('.nav-item[title="Archive"]')).not.toBeNull();
       expect(target.querySelector('.nav-item[title="Settings"]')).not.toBeNull();
-      expect(sidebarSource).toContain('grid-template-columns: repeat(4, minmax(0, 1fr))');
+      expect(sidebarSource).toContain('grid-template-columns: repeat(5, minmax(0, 1fr))');
       expect(sidebarSource).toMatch(
         /@media \(max-width: 767px\)[\s\S]*?\.sidebar \{[\s\S]*?z-index: 40;/,
       );

@@ -9,6 +9,7 @@
   import { Button } from './lib/components/ui/button';
   import { Spinner } from './lib/components/ui/spinner';
   import LoginPage from './lib/pages/LoginPage.svelte';
+  import MemoSearchDialog from './lib/components/MemoSearchDialog.svelte';
   import {
     isMemoListRoute,
     memoUidFromPath,
@@ -45,7 +46,7 @@
   let immersive = $state(false);
   let mainContent = $state<HTMLElement>();
   let focusMainRequested = $state(false);
-  let focusSearchRequested = $state(false);
+  let searchOpen = $state(false);
   let focusComposerOnOpen = $state(true);
   const historyKey = 'locusMemoView';
   const historyStart = Date.now();
@@ -93,7 +94,6 @@
       memoView = view;
       memoSource = readMemoSource();
       memoExit = undefined;
-      focusSearchRequested = false;
       pathname = nextPath;
       focusMainRequested = focusMain && !focusComposerOnOpen;
     };
@@ -266,7 +266,7 @@
   function navigateToPath(path: string, replace: boolean, source?: MemoSource): void {
     const next = routeFromPath(path);
     immersive = false;
-    focusSearchRequested = false;
+    searchOpen = false;
     focusComposerOnOpen = route === 'login' && (next === 'home' || next === 'notes');
     const focusMain = authStatus === 'authenticated' && pathname !== path && !focusComposerOnOpen;
     if (window.location.pathname !== path) {
@@ -309,17 +309,23 @@
     else navigate(fallback, true);
   }
 
-  function focusMemoSearch(): void {
-    navigate('notes');
-    focusMainRequested = false;
-    focusSearchRequested = true;
+  function openSearch(): void {
+    if (authStatus !== 'authenticated') return;
+    searchOpen = true;
+  }
+
+  function openSearchResult(uid: string): void {
+    searchOpen = false;
+    const source = isMemoListRoute(route) ? { route, inlineEdit: false } : undefined;
+    navigateToPath(pathForMemo(uid), false, source);
   }
 
   function handleGlobalKeydown(event: KeyboardEvent): void {
-    if (authStatus !== 'authenticated') return;
+    if (authStatus !== 'authenticated' || event.defaultPrevented) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === 'k') {
       event.preventDefault();
-      focusMemoSearch();
+      if (searchOpen) searchOpen = false;
+      else openSearch();
     }
   }
 </script>
@@ -380,7 +386,7 @@
       onDismissNotice={() => (authError = null)}
       onLogout={handleLogout}
       onNavigate={navigate}
-      onSearch={focusMemoSearch}
+      onSearch={openSearch}
       refreshToken={taskRefreshToken}
       {session}
     >
@@ -423,15 +429,7 @@
           {@render openingPage()}
         {:then { default: NotesPage }}
           {#key memoView}
-            <NotesPage
-              listView={memoView}
-              onOpenArchive={() => navigate('archive')}
-              onOpenMemo={openMemo}
-              {focusComposerOnOpen}
-              {focusSearchRequested}
-              onSearchFocused={() => (focusSearchRequested = false)}
-              {session}
-            />
+            <NotesPage listView={memoView} onOpenMemo={openMemo} {focusComposerOnOpen} {session} />
           {/key}
         {:catch}
           {@render pageUnavailable()}
@@ -441,6 +439,14 @@
   {:catch}
     <main>{@render pageUnavailable()}</main>
   {/await}
+{/if}
+
+{#if authStatus === 'authenticated' && session}
+  <MemoSearchDialog
+    bind:open={searchOpen}
+    onOpenMemo={openSearchResult}
+    timeZone={session.workspace.timezone}
+  />
 {/if}
 
 {#snippet openingWorkspace()}
