@@ -15,7 +15,7 @@ axum-extra = { version = "0.12.6", features = ["cookie"] }
 base64 = "0.23.1"
 chrono = { version = "0.4.42", features = ["serde"] }
 chrono-tz = "0.10.4"
-cookie = "0.18.1"
+cookie = "0.18.3"
 getrandom = "0.4.3"
 libc = "0.2.191"
 mime_guess = "2.0.5"
@@ -25,7 +25,7 @@ rust-embed = "8.14.0"
 scraper = "0.29.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0"
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
@@ -33,7 +33,7 @@ tower-http = { version = "0.7.1", features = ["compression-gzip", "request-id", 
 tracing = "0.1"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 ulid = "3.0.0"
-url = "2.5.8"
+url = "2.5.9"
 
 [dev-dependencies]
 flate2 = "1.1.11"
