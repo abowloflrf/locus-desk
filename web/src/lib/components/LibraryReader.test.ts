@@ -3,7 +3,9 @@ import { fromStore, writable } from 'svelte/store';
 import { highlightLibraryHtml } from '../library-content';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ApiClientError } from '../api/client';
 import { getLibraryContent } from '../api/library';
+import { getTranslations, translateSegment } from '../api/translations';
 import type { LibraryItem } from '../api/types';
 import { READER_PREFERENCES_STORAGE_KEY } from '../reader-preferences';
 import LibraryReader from './LibraryReader.svelte';
@@ -12,6 +14,11 @@ vi.mock('../api/summaries', () => ({ getArticleSummary: vi.fn().mockResolvedValu
 
 vi.mock('../api/library', () => ({
   getLibraryContent: vi.fn(),
+}));
+
+vi.mock('../api/translations', () => ({
+  getTranslations: vi.fn(),
+  translateSegment: vi.fn(),
 }));
 
 vi.mock('../library-content', async (original) => {
@@ -30,6 +37,22 @@ beforeEach(() => {
     safeHtml:
       '<p>A <strong>safe</strong> article. <a href="/next">Next</a></p><img src="/media/hero.jpg" alt="Article illustration"><script>alert(1)</script>',
   });
+  vi.mocked(getTranslations).mockResolvedValue({
+    contentVersion: 3,
+    revision: 'rev-1',
+    language: 'en',
+    maxConcurrency: 2,
+    segments: [],
+  });
+  vi.mocked(translateSegment).mockImplementation(async (_uid, input) => ({
+    segmentId: input.segmentId,
+    contentVersion: input.contentVersion,
+    revision: input.revision,
+    language: input.language,
+    cacheKey: `cache-${input.segmentId}`,
+    translation: `Translated ${input.segmentId}`,
+    cached: false,
+  }));
 });
 
 afterEach(() => {
@@ -329,7 +352,173 @@ describe('LibraryReader', () => {
         fontSize: 'large',
         lineHeight: 'spacious',
         width: 'wide',
+        translationLanguage: 'en',
       });
+    } finally {
+      await unmount(component);
+    }
+  });
+
+  it('translates by cache key and restores session results after toggling back on', async () => {
+    window.localStorage.setItem(
+      READER_PREFERENCES_STORAGE_KEY,
+      JSON.stringify({
+        fontPreset: 'system',
+        fontSize: 'medium',
+        lineHeight: 'comfortable',
+        width: 'balanced',
+        translationLanguage: 'zh-CN',
+      }),
+    );
+    vi.mocked(getLibraryContent).mockResolvedValue({
+      contentVersion: 3,
+      fetchedAt: '2026-08-24T03:00:00.000Z',
+      plainText: 'Cache article',
+      safeHtml:
+        '<h2 data-segment-id="s0">Cache</h2><p data-segment-id="s1">Use <code>KV</code>.</p><p data-segment-id="s2">Use <code>KV</code>.</p>',
+    });
+    vi.mocked(getTranslations).mockResolvedValue({
+      contentVersion: 3,
+      revision: 'rev-1',
+      language: 'zh-CN',
+      maxConcurrency: 2,
+      segments: [
+        { id: 's0', index: 0, kind: 'heading', cacheKey: 'k0', translation: '缓存' },
+        { id: 's1', index: 1, kind: 'paragraph', cacheKey: 'k1', translation: null },
+        { id: 's2', index: 2, kind: 'paragraph', cacheKey: 'k1', translation: null },
+      ],
+    });
+    vi.mocked(translateSegment).mockResolvedValue({
+      segmentId: 's1',
+      contentVersion: 3,
+      revision: 'rev-1',
+      language: 'zh-CN',
+      cacheKey: 'k1',
+      translation: '使用 ⟦0⟧。',
+      cached: false,
+    });
+    const { component, target } = mountReader();
+
+    try {
+      await vi.waitFor(() =>
+        expect(target.querySelector('button[aria-label="Translate"]')).not.toBeNull(),
+      );
+      const translate = target.querySelector<HTMLButtonElement>('button[aria-label="Translate"]')!;
+      expect(translate.getAttribute('aria-pressed')).toBe('false');
+      translate.click();
+
+      await vi.waitFor(() =>
+        expect(
+          target.querySelectorAll('[data-translation-for="s1"], [data-translation-for="s2"]'),
+        ).toHaveLength(2),
+      );
+      expect(
+        target.querySelector('[data-translation-for="s0"] .reader-translation-body')?.textContent,
+      ).toBe('缓存');
+      expect(translateSegment).toHaveBeenCalledTimes(1);
+      expect(
+        [
+          ...target.querySelectorAll(
+            '[data-translation-for="s1"] code, [data-translation-for="s2"] code',
+          ),
+        ].map((code) => code.textContent),
+      ).toEqual(['KV', 'KV']);
+      expect(target.querySelector('.reader-actions .reader-translation-progress')).toBeNull();
+      expect(target.querySelector('.reader-translation-progress:not([hidden])')).toBeNull();
+      expect(translate.getAttribute('aria-pressed')).toBe('true');
+
+      expect(target.querySelector('[data-translation-for] button')).toBeNull();
+
+      translate.click();
+      await vi.waitFor(() => expect(target.querySelector('[data-translation-for]')).toBeNull());
+      translate.click();
+      await vi.waitFor(() => expect(getTranslations).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() =>
+        expect(target.querySelectorAll('[data-translation-for]')).toHaveLength(3),
+      );
+      expect(translateSegment).toHaveBeenCalledTimes(1);
+      expect(translate.getAttribute('aria-pressed')).toBe('true');
+    } finally {
+      await unmount(component);
+    }
+  });
+
+  it('shows a Settings link when translation is not configured', async () => {
+    vi.mocked(getTranslations).mockRejectedValue(
+      new ApiClientError(
+        422,
+        'validation_error',
+        'Configure a translation model in Settings first.',
+      ),
+    );
+    const { component, target } = mountReader();
+
+    try {
+      await vi.waitFor(() =>
+        expect(target.querySelector('button[aria-label="Translate"]')).not.toBeNull(),
+      );
+      target.querySelector<HTMLButtonElement>('button[aria-label="Translate"]')!.click();
+      await vi.waitFor(() =>
+        expect(target.textContent).toContain('Translation model not configured'),
+      );
+      expect(target.querySelector<HTMLAnchorElement>('a[href="/settings"]')?.textContent).toContain(
+        'Settings',
+      );
+      expect(target.querySelector('.reader-content')?.textContent).toContain('A safe article.');
+    } finally {
+      await unmount(component);
+    }
+  });
+
+  it('pauses on 503 and resumes with a top-level Retry action', async () => {
+    vi.mocked(getLibraryContent).mockResolvedValue({
+      contentVersion: 3,
+      fetchedAt: '2026-08-24T03:00:00.000Z',
+      plainText: 'A safe article.',
+      safeHtml: '<p data-segment-id="s0">A safe article.</p>',
+    });
+    vi.mocked(getTranslations).mockResolvedValue({
+      contentVersion: 3,
+      revision: 'rev-1',
+      language: 'en',
+      maxConcurrency: 1,
+      segments: [{ id: 's0', index: 0, kind: 'paragraph', cacheKey: 'k0', translation: null }],
+    });
+    vi.mocked(translateSegment)
+      .mockRejectedValueOnce(
+        new ApiClientError(
+          503,
+          'translation_paused',
+          'The translation service is temporarily paused. Try again shortly.',
+        ),
+      )
+      .mockResolvedValueOnce({
+        segmentId: 's0',
+        contentVersion: 3,
+        revision: 'rev-1',
+        language: 'en',
+        cacheKey: 'k0',
+        translation: 'Safe article.',
+        cached: false,
+      });
+    const { component, target } = mountReader();
+
+    try {
+      await vi.waitFor(() =>
+        expect(target.querySelector('button[aria-label="Translate"]')).not.toBeNull(),
+      );
+      target.querySelector<HTMLButtonElement>('button[aria-label="Translate"]')!.click();
+      await vi.waitFor(() =>
+        expect(target.querySelector('[role="alert"]')?.textContent).toContain('Translation paused'),
+      );
+      target.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+      await vi.waitFor(() => expect(translateSegment).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() =>
+        expect(
+          target.querySelector('[data-translation-for="s0"] .reader-translation-body')?.textContent,
+        ).toBe('Safe article.'),
+      );
+      expect(target.querySelector('[role="alert"]')).toBeNull();
     } finally {
       await unmount(component);
     }

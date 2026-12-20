@@ -67,6 +67,7 @@ const ALLOWED_ATTRIBUTES = [
   'alt',
   'cite',
   'colspan',
+  'data-segment-id',
   'datetime',
   'data-language',
   'dir',

@@ -1,6 +1,11 @@
 import { mount, unmount, tick } from 'svelte';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getAiSettings, saveAiSettings, testAiSettings, getGeneralSettings } from '../api/settings';
+import {
+  getTranslationSettings,
+  saveTranslationSettings,
+  testTranslationSettings,
+} from '../api/translation-settings';
 import SettingsPage from './SettingsPage.svelte';
 
 vi.mock('../api/settings', () => ({
@@ -9,12 +14,42 @@ vi.mock('../api/settings', () => ({
   saveAiSettings: vi.fn(),
   testAiSettings: vi.fn(),
 }));
+vi.mock('../api/translation-settings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/translation-settings')>();
+  return {
+    ...actual,
+    getTranslationSettings: vi.fn(),
+    saveTranslationSettings: vi.fn(),
+    testTranslationSettings: vi.fn(),
+  };
+});
 beforeEach(() => {
   vi.mocked(getGeneralSettings).mockResolvedValue({ language: 'en' });
+  vi.mocked(getTranslationSettings).mockResolvedValue(null);
 });
 afterEach(() => {
   vi.resetAllMocks();
   document.body.replaceChildren();
+});
+
+it('renders translation settings below the AI model settings', async () => {
+  vi.mocked(getAiSettings).mockResolvedValue({
+    baseUrl: 'https://models.example/v1',
+    model: 'model-a',
+    hasApiKey: false,
+  });
+  const component = mount(SettingsPage, { target: document.body });
+  try {
+    await vi.waitFor(() => expect(document.querySelector('#translation-model')).not.toBeNull());
+    const headings = [...document.querySelectorAll('h2')].map((heading) =>
+      heading.textContent?.trim(),
+    );
+    expect(headings.indexOf('Translation model')).toBeGreaterThan(headings.indexOf('AI model'));
+    expect(saveTranslationSettings).not.toHaveBeenCalled();
+    expect(testTranslationSettings).not.toHaveBeenCalled();
+  } finally {
+    await unmount(component);
+  }
 });
 
 it('preserves the saved key, retains failed edits, and clears the new key after saving', async () => {

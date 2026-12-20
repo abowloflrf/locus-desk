@@ -210,4 +210,10 @@ Open **Settings** to save an OpenAI-compatible API base URL, model ID, and optio
 
 Library article summaries are generated only when you ask for one in the reader. Requests stream, so a slow provider keeps its connection alive while it prefills; text longer than the prompt budget is trimmed in the middle, and each request may run for up to five minutes.
 
+For bilingual reading, configure **Translation model** separately. Enter a base URL reachable from the application server (for example, `http://127.0.0.1:8080/v1` for a local service on the same host network). The client appends `/chat/completions` and sends non-streaming requests. Clear **Top K** and **Repeat penalty** if the provider does not support them.
+
+Choose a target language in the reader preferences and select **Translate**. Visible paragraphs are translated first, with nearby paragraphs prefetched. The default prompt includes the title, URL without query or fragment, and section heading. Remove optional variables from the prompt to omit that context. Keep `{{text}}` and `{{target_language}}`. The input limit counts characters, so leave room for the prompt and output within the model's context window.
+
+Completed translations are saved per account and article. Reopening an article reuses matching translations. **Retranslate** replaces a saved translation only after a successful response.
+
 Settings are persisted in SQLite. API responses expose only whether a key is configured, never its value. Keys are stored without application-level encryption and are included in full database backups, but excluded from portable JSON and Markdown exports.

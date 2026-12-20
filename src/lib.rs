@@ -15,6 +15,7 @@ mod patch;
 pub mod state;
 pub mod static_files;
 pub mod tasks;
+mod translation;
 pub mod version;
 pub mod workspace;
 

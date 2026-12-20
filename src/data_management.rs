@@ -1443,7 +1443,7 @@ async fn validate_sqlite_snapshot(path: &Path) -> DataManagementResult<()> {
         3 => REQUIRED_SCHEMA_V3_TABLES,
         4 => REQUIRED_SCHEMA_V4_TABLES,
         5 => REQUIRED_SCHEMA_V5_TABLES,
-        6 => REQUIRED_SCHEMA_V6_TABLES,
+        6..=9 => REQUIRED_SCHEMA_V6_TABLES,
         _ => {
             return Err(DataManagementError::InvalidBackup {
                 path: path.to_owned(),
@@ -1451,7 +1451,12 @@ async fn validate_sqlite_snapshot(path: &Path) -> DataManagementResult<()> {
             });
         }
     };
-    for table in required_tables {
+    let additional: &[&str] = if schema_version >= 7 {
+        &["translation_settings", "article_translations"]
+    } else {
+        &[]
+    };
+    for table in required_tables.iter().chain(additional) {
         let exists: i64 = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1)",
         )

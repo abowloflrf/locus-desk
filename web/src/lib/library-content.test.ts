@@ -49,6 +49,17 @@ describe('Library content sanitization', () => {
     expect(template.content.querySelectorAll('img')).toHaveLength(1);
   });
 
+  it('allows only server segment markers among data attributes', () => {
+    const template = document.createElement('template');
+    template.innerHTML = sanitizeLibraryHtml(
+      '<p data-segment-id="s1" data-tracking="keep-out">Safe</p>',
+      'https://source.example/article',
+    );
+    const paragraph = template.content.querySelector('p')!;
+    expect(paragraph.getAttribute('data-segment-id')).toBe('s1');
+    expect(paragraph.hasAttribute('data-tracking')).toBe(false);
+  });
+
   it('keeps only resolved http(s) links and isolates every outgoing navigation', () => {
     const html = sanitizeLibraryHtml(
       `

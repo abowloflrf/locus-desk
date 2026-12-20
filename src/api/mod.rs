@@ -4,6 +4,8 @@ mod notes;
 mod settings;
 mod summaries;
 mod tasks;
+mod translation_settings;
+mod translations;
 
 use axum::{
     Json, Router,
@@ -34,6 +36,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(tasks::router())
         .merge(settings::router())
         .merge(summaries::router())
+        .merge(translation_settings::router())
+        .merge(translations::router())
         .method_not_allowed_fallback(method_not_allowed)
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(state, enforce_same_origin))

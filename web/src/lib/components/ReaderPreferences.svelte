@@ -6,15 +6,17 @@
   import TypeIcon from '@lucide/svelte/icons/type';
 
   import {
-    DEFAULT_READER_PREFERENCES,
+    defaultReaderPreferences,
     READER_FONT_PRESETS,
     READER_FONT_SIZES,
     READER_LINE_HEIGHTS,
+    READER_TRANSLATION_LANGUAGES,
     READER_WIDTHS,
     type ReaderFontPreset,
     type ReaderFontSize,
     type ReaderLineHeight,
     type ReaderPreferences,
+    type ReaderTranslationLanguage,
     type ReaderWidth,
   } from '../reader-preferences';
   import { Button, buttonVariants } from './ui/button';
@@ -23,7 +25,7 @@
   import * as Popover from './ui/popover';
   import * as ToggleGroup from './ui/toggle-group';
 
-  const { t } = getLocale();
+  const { language, t } = getLocale();
 
   let {
     onChange,
@@ -36,6 +38,11 @@
   const selectedFont = $derived(
     READER_FONT_PRESETS.find((option) => option.value === preferences.fontPreset) ??
       READER_FONT_PRESETS[0],
+  );
+  const selectedTranslationLanguage = $derived(
+    READER_TRANSLATION_LANGUAGES.find(
+      (option) => option.value === preferences.translationLanguage,
+    ) ?? READER_TRANSLATION_LANGUAGES[0],
   );
 
   function setFontPreset(value: string): void {
@@ -56,6 +63,11 @@
   function setWidth(value: string): void {
     if (!READER_WIDTHS.some((option) => option.value === value)) return;
     update({ width: value as ReaderWidth });
+  }
+
+  function setTranslationLanguage(value: string): void {
+    if (!READER_TRANSLATION_LANGUAGES.some((option) => option.value === value)) return;
+    update({ translationLanguage: value as ReaderTranslationLanguage });
   }
 
   function update(change: Partial<ReaderPreferences>): void {
@@ -80,7 +92,7 @@
     <div class="flex items-center justify-between gap-2">
       <Popover.Title>{$t('Reading preferences')}</Popover.Title>
       <Button
-        onclick={() => onChange({ ...DEFAULT_READER_PREFERENCES })}
+        onclick={() => onChange(defaultReaderPreferences($language))}
         size="sm"
         variant="ghost"
         class="max-md:min-h-11 pointer-coarse:min-h-11"
@@ -198,6 +210,46 @@
             </ToggleGroup.Item>
           {/each}
         </ToggleGroup.Root>
+      </Field.Field>
+
+      <Field.Field orientation="horizontal" class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2">
+        <Field.Title id="reader-translation-language-label">{$t('Target language')}</Field.Title>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger>
+            {#snippet child({ props })}
+              <Button
+                {...props}
+                id="reader-translation-language-trigger"
+                aria-labelledby="reader-translation-language-label reader-translation-language-value"
+                variant="outline"
+                size="sm"
+                class="w-full min-w-0 justify-between max-md:min-h-11 pointer-coarse:min-h-11"
+              >
+                <span id="reader-translation-language-value" class="truncate"
+                  >{$t(selectedTranslationLanguage.label)}</span
+                >
+                <ChevronDown data-icon="inline-end" />
+              </Button>
+            {/snippet}
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end" class="w-56" sideOffset={4}>
+            <DropdownMenu.RadioGroup
+              value={preferences.translationLanguage}
+              onValueChange={setTranslationLanguage}
+              aria-labelledby="reader-translation-language-label"
+            >
+              {#each READER_TRANSLATION_LANGUAGES as option}
+                <DropdownMenu.RadioItem
+                  value={option.value}
+                  aria-label={$t(option.label)}
+                  class="min-h-8 max-md:min-h-11 pointer-coarse:min-h-11"
+                >
+                  {$t(option.label)}
+                </DropdownMenu.RadioItem>
+              {/each}
+            </DropdownMenu.RadioGroup>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
       </Field.Field>
     </Field.Group>
   </Popover.Content>

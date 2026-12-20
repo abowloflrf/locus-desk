@@ -14,11 +14,30 @@ describe('reader preferences', () => {
       fontSize: DEFAULT_READER_PREFERENCES.fontSize,
       lineHeight: 'spacious',
       width: DEFAULT_READER_PREFERENCES.width,
+      translationLanguage: DEFAULT_READER_PREFERENCES.translationLanguage,
     });
   });
 
   it('falls back when stored data is missing or malformed', () => {
     expect(loadReaderPreferences({ getItem: () => null })).toEqual(DEFAULT_READER_PREFERENCES);
     expect(loadReaderPreferences({ getItem: () => '{' })).toEqual(DEFAULT_READER_PREFERENCES);
+  });
+
+  it('defaults the target language to the interface language and keeps explicit choices', () => {
+    expect(loadReaderPreferences({ getItem: () => null }, 'zh-CN').translationLanguage).toBe(
+      'zh-CN',
+    );
+    expect(
+      loadReaderPreferences(
+        { getItem: () => JSON.stringify({ translationLanguage: 'en' }) },
+        'zh-CN',
+      ).translationLanguage,
+    ).toBe('en');
+    expect(
+      loadReaderPreferences(
+        { getItem: () => JSON.stringify({ translationLanguage: 'fr' }) },
+        'zh-CN',
+      ).translationLanguage,
+    ).toBe('zh-CN');
   });
 });

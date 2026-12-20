@@ -12,7 +12,7 @@ RUN pnpm install --frozen-lockfile
 COPY web/ ./
 RUN pnpm build
 
-FROM rust:1.100.0-bookworm AS rust-builder
+FROM rust:1.100-bookworm AS rust-builder
 
 WORKDIR /app
 ARG LOCUS_GIT_COMMIT=unknown

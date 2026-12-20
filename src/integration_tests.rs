@@ -1899,3 +1899,132 @@ async fn article_summaries_are_manual_persistent_and_use_general_language() {
     );
     server.abort();
 }
+
+#[tokio::test]
+async fn translations_share_work_and_keep_successful_results_across_retries() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Fetcher;
+    #[async_trait::async_trait]
+    impl crate::content::PageFetcher for Fetcher {
+        async fn fetch(
+            &self,
+            url: &str,
+        ) -> Result<crate::content::ExtractedDocument, crate::content::ContentError> {
+            let paragraph = "<p>The scheduler selects available blocks and matches the longest prefix before scheduling a request.</p>";
+            crate::content::extract_document(
+                url,
+                format!("<html><article><h2>Memory</h2>{paragraph}{paragraph}</article></html>")
+                    .into_bytes(),
+            )
+        }
+    }
+    let app = TestApp::new().await;
+    let (cookie, _) = app.login().await;
+    let item = response_json(
+        app.request(
+            Method::POST,
+            "/api/v1/library",
+            Some(&cookie),
+            Some(json!({"url":"https://example.com/article?token=private"})),
+        )
+        .await,
+    )
+    .await;
+    let uid = item["uid"].as_str().unwrap();
+    let path = format!("/api/v1/library/{uid}/translations");
+    let query = format!("{path}?language=zh-CN");
+    assert!(
+        crate::jobs::process_one(
+            app.state.pool(),
+            &Fetcher,
+            "translation-test",
+            app.state.clock().now().timestamp_millis()
+        )
+        .await
+        .unwrap()
+    );
+    assert_eq!(
+        app.request(Method::GET, &query, None, None).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.request(Method::GET, &query, Some(&cookie), None)
+            .await
+            .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider=Router::new().route("/v1/chat/completions",axum::routing::post(move |axum::Json(body):axum::Json<Value>|{
+        let count=counter.fetch_add(1,Ordering::SeqCst);
+        async move {
+            assert_eq!(body["stream"],false);
+            assert_eq!(body["messages"][0]["role"], "user");
+            let prompt=body["messages"][0]["content"].as_str().unwrap();
+            assert!(prompt.contains("https://example.com/article") && !prompt.contains("private"));
+            assert!(prompt.contains("The scheduler selects available blocks and matches the longest prefix before scheduling a request."));
+            tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+            if count>0 {return StatusCode::BAD_REQUEST.into_response();}
+            axum::Json(json!({"choices":[{"message":{"content":"Translated."},"finish_reason":"stop"}]})).into_response()
+        }
+    }));
+    let server = tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
+    let settings = json!({"baseUrl":format!("http://{address}/v1"),"model":"local","apiKey":"test-key","maxConcurrency":2,"maxInputCharacters":600,"maxOutputTokens":512,"timeoutSeconds":60});
+    let save = app
+        .request(
+            Method::PUT,
+            "/api/v1/settings/translation",
+            Some(&cookie),
+            Some(settings),
+        )
+        .await;
+    assert_eq!(save.status(), StatusCode::OK);
+    assert!(response_json(save).await.get("apiKey").is_none());
+    let manifest = response_json(app.request(Method::GET, &query, Some(&cookie), None).await).await;
+    let paragraphs = manifest["segments"].as_array().unwrap();
+    let pair = paragraphs
+        .windows(2)
+        .find(|pair| pair[0]["cacheKey"] == pair[1]["cacheKey"])
+        .expect("duplicate paragraphs");
+    let input = |index: usize| json!({"contentVersion":manifest["contentVersion"],"revision":manifest["revision"],"segmentId":pair[index]["id"],"language":"zh-CN"});
+    let (a, b) = tokio::join!(
+        app.request(Method::POST, &path, Some(&cookie), Some(input(0))),
+        app.request(Method::POST, &path, Some(&cookie), Some(input(1)))
+    );
+    for response in [a, b] {
+        assert_eq!(response_json(response).await["translation"], "Translated.");
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let cached = response_json(
+        app.request(Method::POST, &path, Some(&cookie), Some(input(0)))
+            .await,
+    )
+    .await;
+    assert_eq!(cached["translation"], "Translated.");
+    assert_eq!(cached["cached"], true);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let reread = response_json(app.request(Method::GET, &query, Some(&cookie), None).await).await;
+    assert_eq!(
+        reread["segments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["translation"] == "Translated.")
+            .count(),
+        2
+    );
+    sqlx::query("UPDATE library_items SET title='Revised title'")
+        .execute(app.state.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        app.request(Method::POST, &path, Some(&cookie), Some(input(0)))
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    server.abort();
+}

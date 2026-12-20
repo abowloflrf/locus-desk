@@ -1,3 +1,5 @@
+import type { Language } from './api/settings';
+
 export const READER_PREFERENCES_STORAGE_KEY = 'locus.reader.preferences.v1';
 
 export const READER_FONT_PRESETS = [
@@ -46,10 +48,16 @@ export const READER_WIDTHS = [
   { label: 'Wide', value: 'wide' },
 ] as const;
 
+export const READER_TRANSLATION_LANGUAGES = [
+  { label: 'English', value: 'en' },
+  { label: 'Simplified Chinese', value: 'zh-CN' },
+] as const satisfies readonly { label: string; value: Language }[];
+
 export type ReaderFontPreset = (typeof READER_FONT_PRESETS)[number]['value'];
 export type ReaderFontSize = (typeof READER_FONT_SIZES)[number]['value'];
 export type ReaderLineHeight = (typeof READER_LINE_HEIGHTS)[number]['value'];
 export type ReaderWidth = (typeof READER_WIDTHS)[number]['value'];
+export type ReaderTranslationLanguage = (typeof READER_TRANSLATION_LANGUAGES)[number]['value'];
 
 export function readerFontFamily(preset: ReaderFontPreset): string {
   return (
@@ -62,6 +70,7 @@ export interface ReaderPreferences {
   fontSize: ReaderFontSize;
   lineHeight: ReaderLineHeight;
   width: ReaderWidth;
+  translationLanguage: ReaderTranslationLanguage;
 }
 
 export const DEFAULT_READER_PREFERENCES: ReaderPreferences = {
@@ -69,12 +78,23 @@ export const DEFAULT_READER_PREFERENCES: ReaderPreferences = {
   fontSize: 'medium',
   lineHeight: 'comfortable',
   width: 'balanced',
+  translationLanguage: 'en',
 };
 
-export function loadReaderPreferences(storage: Pick<Storage, 'getItem'>): ReaderPreferences {
+export function defaultReaderPreferences(
+  interfaceLanguage: ReaderTranslationLanguage = 'en',
+): ReaderPreferences {
+  return { ...DEFAULT_READER_PREFERENCES, translationLanguage: interfaceLanguage };
+}
+
+export function loadReaderPreferences(
+  storage: Pick<Storage, 'getItem'>,
+  interfaceLanguage: ReaderTranslationLanguage = 'en',
+): ReaderPreferences {
+  const defaults = defaultReaderPreferences(interfaceLanguage);
   try {
     const stored = storage.getItem(READER_PREFERENCES_STORAGE_KEY);
-    if (!stored) return { ...DEFAULT_READER_PREFERENCES };
+    if (!stored) return defaults;
     const value = JSON.parse(stored) as Record<string, unknown>;
     return {
       fontPreset:
@@ -82,17 +102,18 @@ export function loadReaderPreferences(storage: Pick<Storage, 'getItem'>): Reader
           ? 'system'
           : isOption(READER_FONT_PRESETS, value.fontPreset)
             ? value.fontPreset
-            : DEFAULT_READER_PREFERENCES.fontPreset,
-      fontSize: isOption(READER_FONT_SIZES, value.fontSize)
-        ? value.fontSize
-        : DEFAULT_READER_PREFERENCES.fontSize,
+            : defaults.fontPreset,
+      fontSize: isOption(READER_FONT_SIZES, value.fontSize) ? value.fontSize : defaults.fontSize,
       lineHeight: isOption(READER_LINE_HEIGHTS, value.lineHeight)
         ? value.lineHeight
-        : DEFAULT_READER_PREFERENCES.lineHeight,
-      width: isOption(READER_WIDTHS, value.width) ? value.width : DEFAULT_READER_PREFERENCES.width,
+        : defaults.lineHeight,
+      width: isOption(READER_WIDTHS, value.width) ? value.width : defaults.width,
+      translationLanguage: isOption(READER_TRANSLATION_LANGUAGES, value.translationLanguage)
+        ? value.translationLanguage
+        : defaults.translationLanguage,
     };
   } catch {
-    return { ...DEFAULT_READER_PREFERENCES };
+    return defaults;
   }
 }
 

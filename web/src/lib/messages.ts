@@ -1,4 +1,41 @@
 export const chineseMessages = {
+  'Configure a separate OpenAI-compatible service for bilingual reading. When translation is on, passages and page context, including titles and URLs, are sent to it.':
+    '为双语阅读单独配置兼容 OpenAI 接口的服务。开启翻译时，文章段落及标题、网址等上下文会发送给该服务。',
+  'Appends /chat/completions.': '自动追加 /chat/completions。',
+  'Saved. Leave blank to keep it; changing the base URL requires a new key.':
+    '密钥已保存，留空即可保留。更换基础地址后不会沿用旧密钥。',
+  'Optional. Stored on the server for this workspace.': '可选，保存在当前工作区的服务端。',
+  'Uses the current draft and a small amount of API credit. Does not save changes.':
+    '使用当前填写的配置测试，可能消耗少量 API 额度。不会保存更改。',
+  'Translation model not configured': '尚未配置翻译模型',
+  'Translation paused': '翻译已暂停',
+  'Translation complete.': '翻译完成。',
+  'Unable to load translations.': '无法加载译文。',
+  'Unable to reload translations.': '无法重新加载译文。',
+  'Unable to load translations': '无法加载译文',
+  'Configure a translation model in Settings before translating articles.':
+    '请先在设置中配置翻译模型，再翻译文章。',
+  'Translation will resume when the service is available again.': '请在服务恢复后重试。',
+  'The translation service is temporarily paused. Try again shortly.':
+    '翻译服务暂时不可用，请稍后重试。',
+  'The translation model rejected its configuration. Check Settings and try again.':
+    '模型拒绝了请求，请检查翻译设置后重试。',
+  'Translation model': '翻译模型',
+  Translate: '翻译',
+  'Target language': '目标语言',
+  'Simplified Chinese': '简体中文',
+  English: '英语',
+  'Translation failed': '翻译失败',
+  'Translating…': '正在翻译…',
+  'Translating · {count} remaining': '正在翻译 · 剩余 {count} 段',
+  'Configure a translation model in Settings first.': '请先在设置中配置翻译模型。',
+  'Unable to load translation settings.': '无法加载翻译设置。',
+  'Max concurrency': '最大并发数',
+  'Max input characters': '最大输入字符数',
+  'Max output tokens': '最大输出 Token 数',
+  'Request timeout (s)': '请求超时（秒）',
+  'Enter a whole number within the allowed range.': '请输入允许范围内的整数。',
+  'Enter a number within the allowed range.': '请输入允许范围内的数字。',
   'Workspace unavailable': '工作区暂不可用',
   'Try again': '重试',
   'Opening your workspace…': '正在打开工作区…',

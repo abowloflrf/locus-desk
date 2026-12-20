@@ -118,9 +118,13 @@ async fn get_content(
     context: RequestContext,
     Path(uid): Path<String>,
 ) -> AppResult<Json<LibraryContent>> {
-    Ok(Json(
-        library::get_content(state.pool(), context.workspace_id, &uid).await?,
-    ))
+    let mut content = library::get_content(state.pool(), context.workspace_id, &uid).await?;
+    content.safe_html = state
+        .translations()
+        .prepare(context.workspace_id, &uid, &content)
+        .html
+        .clone();
+    Ok(Json(content))
 }
 
 async fn retry_fetch(

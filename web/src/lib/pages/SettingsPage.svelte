@@ -8,6 +8,7 @@
   import { Input } from '$lib/components/ui/input';
   import { Spinner } from '$lib/components/ui/spinner';
   import StatusMessage from '../components/StatusMessage.svelte';
+  import TranslationSettings from '../components/TranslationSettings.svelte';
   import type { StaticMessageKey } from '$lib/messages';
   import { getAiSettings, saveAiSettings, testAiSettings, type AiSettings } from '../api/settings';
 
@@ -129,7 +130,16 @@
   }
 
   function handleKeydown(event: KeyboardEvent) {
-    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && dirty && !busy && !testing) {
+    const targetForm = event.target instanceof Element ? event.target.closest('form') : null;
+    if (
+      !event.defaultPrevented &&
+      !(targetForm && targetForm !== form) &&
+      (event.ctrlKey || event.metaKey) &&
+      event.key === 'Enter' &&
+      dirty &&
+      !busy &&
+      !testing
+    ) {
       event.preventDefault();
       form?.requestSubmit();
     }
@@ -143,7 +153,7 @@
     <h1 class="max-md:sr-only">{$t('Settings')}</h1>
   </header>
   <GeneralSettings />
-  <section class="max-w-[560px]" aria-labelledby="ai-settings-title">
+  <section class="mb-12 max-w-[560px]" aria-labelledby="ai-settings-title">
     <div class="mb-8">
       <h2 id="ai-settings-title" class="mb-2 text-base font-semibold">{$t('AI model')}</h2>
       <p class="text-sm leading-6 text-muted-foreground">
@@ -278,4 +288,5 @@
       >{/if}
     {#if success}<StatusMessage tone="success">{$t('Settings saved.')}</StatusMessage>{/if}
   </section>
+  <TranslationSettings />
 </div>

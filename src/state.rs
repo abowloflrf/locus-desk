@@ -16,6 +16,7 @@ pub struct AppState {
     config: Arc<Config>,
     clock: Arc<dyn Clock>,
     login_limiter: Arc<LoginLimiter>,
+    translations: Arc<crate::translation::Translations>,
 }
 
 impl AppState {
@@ -38,6 +39,7 @@ impl AppState {
             config: Arc::new(config),
             clock,
             login_limiter: Arc::new(LoginLimiter::default()),
+            translations: Arc::default(),
         })
     }
 
@@ -51,6 +53,10 @@ impl AppState {
 
     pub fn clock(&self) -> &dyn Clock {
         self.clock.as_ref()
+    }
+
+    pub(crate) fn translations(&self) -> &crate::translation::Translations {
+        &self.translations
     }
 
     pub fn login_limiter(&self) -> &LoginLimiter {
