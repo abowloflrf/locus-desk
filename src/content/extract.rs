@@ -949,8 +949,8 @@ mod tests {
                 "missing {fragment} in {safe_html}"
             );
         }
-        assert!(safe_html.contains("cite=\"/sources/original\""));
-        assert!(safe_html.contains("cite=\"/sources/quote\""));
+        assert!(safe_html.contains("cite=\"https://example.com/sources/original\""));
+        assert!(safe_html.contains("cite=\"https://example.com/sources/quote\""));
     }
 
     #[test]

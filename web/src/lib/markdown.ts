@@ -92,6 +92,7 @@ export function renderMarkdown(
     FORBID_ATTR: ['style', 'srcset'],
     RETURN_DOM_FRAGMENT: true,
   });
+  if (!clean) return '';
 
   // Keep only syntax token classes inside code, never user-supplied application classes.
   for (const element of clean.querySelectorAll('[class]')) {
