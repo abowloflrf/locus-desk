@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DEFAULT_TRANSLATION_SETTINGS,
+  getTranslationModels,
   getTranslationSettings,
   saveTranslationSettings,
   testTranslationSettings,
@@ -15,6 +16,7 @@ vi.mock('../api/translation-settings', async (importOriginal) => {
   return {
     ...actual,
     getTranslationSettings: vi.fn(),
+    getTranslationModels: vi.fn(),
     saveTranslationSettings: vi.fn(),
     testTranslationSettings: vi.fn(),
   };
@@ -29,6 +31,7 @@ let component: ReturnType<typeof mount> | undefined;
 
 beforeEach(() => {
   vi.mocked(getTranslationSettings).mockReset();
+  vi.mocked(getTranslationModels).mockReset();
   vi.mocked(saveTranslationSettings).mockReset();
   vi.mocked(testTranslationSettings).mockReset();
 });
@@ -74,9 +77,9 @@ describe('TranslationSettings', () => {
     expect(field('translation-base-url').value).toBe('http://127.0.0.1:8080/v1');
     expect(field('translation-model').value).toBe('local');
     expect(field('translation-max-concurrency').value).toBe('2');
-    expect(field('translation-max-input-characters').value).toBe('600');
-    expect(field('translation-max-output-tokens').value).toBe('512');
-    expect(field('translation-timeout-seconds').value).toBe('60');
+    expect(field('translation-timeout-seconds').value).toBe('120');
+    expect(document.querySelector('#translation-max-input-characters')).toBeNull();
+    expect(document.querySelector('#translation-max-output-tokens')).toBeNull();
     expect(document.querySelector('#translation-prompt')).toBeNull();
     expect(document.querySelector('#translation-temperature')).toBeNull();
 
@@ -92,12 +95,39 @@ describe('TranslationSettings', () => {
       model: 'custom-model',
       apiKey: 'secret-key',
       maxConcurrency: 2,
-      maxInputCharacters: 600,
-      maxOutputTokens: 512,
-      timeoutSeconds: 60,
+      timeoutSeconds: 120,
     });
     expect(field('translation-api-key').value).toBe('');
     expect(field('translation-api-key').placeholder).toContain('Key saved');
+  });
+
+  it('loads model suggestions from the draft without restricting custom input', async () => {
+    vi.mocked(getTranslationSettings).mockResolvedValue(savedSettings);
+    vi.mocked(getTranslationModels).mockResolvedValue({
+      models: ['custom-a', 'custom-b'],
+    });
+
+    component = mount(TranslationSettingsComponent, { target: document.body });
+    await vi.waitFor(() => expect(document.querySelector('#translation-model')).not.toBeNull());
+
+    change(field('translation-api-key'), 'draft-key');
+    await tick();
+    button('Load models').click();
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain('Loaded 2 models.'),
+    );
+    expect(vi.mocked(getTranslationModels).mock.calls[0][0]).toEqual({
+      baseUrl: 'http://127.0.0.1:8080/v1',
+      apiKey: 'draft-key',
+    });
+    const options = [...document.querySelectorAll('#translation-model-options option')].map(
+      (option) => option.getAttribute('value'),
+    );
+    expect(options).toEqual(['custom-a', 'custom-b']);
+
+    change(field('translation-model'), 'my-own-model');
+    await tick();
+    expect(field('translation-model').value).toBe('my-own-model');
   });
 
   it('keeps failed drafts, omits a blank key, and submits with Ctrl+Enter', async () => {
@@ -179,13 +209,13 @@ describe('TranslationSettings', () => {
     expect(saveTranslationSettings).not.toHaveBeenCalled();
 
     change(field('translation-max-concurrency'), '2');
-    change(field('translation-max-output-tokens'), '16385');
+    change(field('translation-timeout-seconds'), '301');
     await tick();
     submit();
     await vi.waitFor(() =>
-      expect(field('translation-max-output-tokens').getAttribute('aria-invalid')).toBe('true'),
+      expect(field('translation-timeout-seconds').getAttribute('aria-invalid')).toBe('true'),
     );
-    expect(document.activeElement).toBe(field('translation-max-output-tokens'));
+    expect(document.activeElement).toBe(field('translation-timeout-seconds'));
     expect(saveTranslationSettings).not.toHaveBeenCalled();
   });
 });

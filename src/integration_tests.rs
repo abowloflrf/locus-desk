@@ -1901,6 +1901,67 @@ async fn article_summaries_are_manual_persistent_and_use_general_language() {
 }
 
 #[tokio::test]
+async fn translation_models_endpoint_reuses_saved_key_and_returns_unique_ids() {
+    let app = TestApp::new().await;
+    let path = "/api/v1/settings/translation/models";
+    let payload = json!({"baseUrl":"http://127.0.0.1/v1"});
+    assert_eq!(
+        app.request(Method::POST, path, None, Some(payload))
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let (cookie, _) = app.login().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider = Router::new().route(
+        "/v1/models",
+        axum::routing::get(
+            |headers: axum::http::HeaderMap| async move {
+                assert_eq!(headers["authorization"], "Bearer saved-key");
+                axum::Json(json!({"data":[
+                    {"id":"model-a"},
+                    {"id":" model-b "},
+                    {"id":""},
+                    {"id":"model-a"},
+                    {"id":"bad\u{0}id"}
+                ]}))
+            },
+        ),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
+    let saved = app
+        .request(
+            Method::PUT,
+            "/api/v1/settings/translation",
+            Some(&cookie),
+            Some(json!({
+                "baseUrl": format!("http://{address}/v1"),
+                "model": "local",
+                "apiKey": "saved-key",
+                "maxConcurrency": 2,
+                "timeoutSeconds": 60
+            })),
+        )
+        .await;
+    assert_eq!(saved.status(), StatusCode::OK);
+    let result = app
+        .request(
+            Method::POST,
+            path,
+            Some(&cookie),
+            Some(json!({"baseUrl": format!("http://{address}/v1/")})),
+        )
+        .await;
+    assert_eq!(result.status(), StatusCode::OK);
+    assert_eq!(
+        response_json(result).await,
+        json!({"models": ["model-a", "model-b"]})
+    );
+    server.abort();
+}
+
+#[tokio::test]
 async fn translations_share_work_and_keep_successful_results_across_retries() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Fetcher;
@@ -1971,7 +2032,7 @@ async fn translations_share_work_and_keep_successful_results_across_retries() {
         }
     }));
     let server = tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
-    let settings = json!({"baseUrl":format!("http://{address}/v1"),"model":"local","apiKey":"test-key","maxConcurrency":2,"maxInputCharacters":600,"maxOutputTokens":512,"timeoutSeconds":60});
+    let settings = json!({"baseUrl":format!("http://{address}/v1"),"model":"local","apiKey":"test-key","maxConcurrency":2,"timeoutSeconds":60});
     let save = app
         .request(
             Method::PUT,

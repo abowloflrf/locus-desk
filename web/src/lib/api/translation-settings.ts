@@ -5,8 +5,6 @@ export interface TranslationSettingsValues {
   baseUrl: string;
   model: string;
   maxConcurrency: number;
-  maxInputCharacters: number;
-  maxOutputTokens: number;
   timeoutSeconds: number;
 }
 
@@ -14,9 +12,7 @@ export const DEFAULT_TRANSLATION_SETTINGS: TranslationSettingsValues = {
   baseUrl: 'http://127.0.0.1:8080/v1',
   model: 'local',
   maxConcurrency: 2,
-  maxInputCharacters: 600,
-  maxOutputTokens: 512,
-  timeoutSeconds: 60,
+  timeoutSeconds: 120,
 };
 
 export interface TranslationSettings extends TranslationSettingsValues {
@@ -27,8 +23,12 @@ export interface TranslationSettingsInput extends TranslationSettingsValues {
   apiKey?: string;
 }
 
-export type NumericFieldName =
-  'maxConcurrency' | 'maxInputCharacters' | 'maxOutputTokens' | 'timeoutSeconds';
+export interface TranslationModelsRequest {
+  baseUrl: string;
+  apiKey?: string;
+}
+
+export type NumericFieldName = 'maxConcurrency' | 'timeoutSeconds';
 
 export type TranslationFieldName = 'baseUrl' | 'model' | 'apiKey' | NumericFieldName;
 
@@ -53,22 +53,6 @@ export const BASIC_NUMERIC_FIELDS: readonly NumericFieldConfig[] = [
     integer: true,
   },
   {
-    key: 'maxInputCharacters',
-    id: 'translation-max-input-characters',
-    label: 'Max input characters',
-    min: 32,
-    max: 16_384,
-    integer: true,
-  },
-  {
-    key: 'maxOutputTokens',
-    id: 'translation-max-output-tokens',
-    label: 'Max output tokens',
-    min: 1,
-    max: 16_384,
-    integer: true,
-  },
-  {
     key: 'timeoutSeconds',
     id: 'translation-timeout-seconds',
     label: 'Request timeout (s)',
@@ -88,8 +72,6 @@ export function emptyTranslationDraft(): TranslationDraft {
     model: '',
     apiKey: '',
     maxConcurrency: '',
-    maxInputCharacters: '',
-    maxOutputTokens: '',
     timeoutSeconds: '',
   };
 }
@@ -155,10 +137,32 @@ export function validateTranslationDraft(draft: TranslationDraft): TranslationVa
       model: draft.model.trim(),
       ...(apiKey ? { apiKey } : {}),
       maxConcurrency: numbers.maxConcurrency!,
-      maxInputCharacters: numbers.maxInputCharacters!,
-      maxOutputTokens: numbers.maxOutputTokens!,
       timeoutSeconds: numbers.timeoutSeconds!,
     },
+  };
+}
+
+export function modelsRequestFromDraft(draft: TranslationDraft): {
+  input: TranslationModelsRequest | null;
+  errors: Partial<Record<'baseUrl' | 'apiKey', StaticMessageKey>>;
+} {
+  const errors: Partial<Record<'baseUrl' | 'apiKey', StaticMessageKey>> = {};
+  const baseUrl = normalizedBaseUrl(draft.baseUrl);
+  if (!validBaseUrl(baseUrl)) {
+    errors.baseUrl =
+      'Use an HTTP or HTTPS base URL without credentials, query parameters, or fragments.';
+  }
+  const apiKey = draft.apiKey.trim();
+  if (
+    new TextEncoder().encode(apiKey).length > 8192 ||
+    CONTROL_PATTERN.test(apiKey)
+  ) {
+    errors.apiKey = 'Enter a valid API key without control characters.';
+  }
+  if (Object.keys(errors).length) return { input: null, errors };
+  return {
+    input: { baseUrl, ...(apiKey ? { apiKey } : {}) },
+    errors,
   };
 }
 
@@ -221,4 +225,11 @@ export function testTranslationSettings(
   signal?: AbortSignal,
 ): Promise<{ latencyMs: number }> {
   return request('/settings/translation/test', { method: 'POST', body: settings, signal });
+}
+
+export function getTranslationModels(
+  input: TranslationModelsRequest,
+  signal?: AbortSignal,
+): Promise<{ models: string[] }> {
+  return request('/settings/translation/models', { method: 'POST', body: input, signal });
 }

@@ -99,11 +99,9 @@ flowchart TD
 | Model | `local` | 模型名称 |
 | API key | 空 | 可选，无密钥时省略鉴权头 |
 | Max concurrency | 2 | 同一服务的并发调用上限 |
-| Max input characters | 600 | 每个分片的正文字符数 |
-| Max output tokens | 512 | 每次生成的输出预算 |
-| Request timeout | 60 s | 单次调用超时 |
+| Request timeout | 120 s | 单次调用超时 |
 
-采样参数固定为 Temperature `0.7`、Top P `0.6`、Top K `20`、Repeat penalty `1.05`，由后端统一下发，不暴露给用户配置。并发数、字符预算和超时是待实测的起点。示例地址不会自动启用翻译。当前 [Compose 配置](../docker-compose.yml) 使用 host 网络，部署在同一 Linux 宿主机上的模型可使用回环地址。其他部署方式应填写应用后端可达的地址。
+采样参数、输出上限由翻译服务端固定，请求不携带这些字段。缓存按模型名称失效。并发数和超时是待实测的起点。示例地址不会自动启用翻译。当前 [Compose 配置](../docker-compose.yml) 使用 host 网络，部署在同一 Linux 宿主机上的模型可使用回环地址。其他部署方式应填写应用后端可达的地址。
 
 `Test connection` 使用表单中的配置实际翻译一句短文本，校验响应格式、非空输出和完成状态。测试也占用并发许可。保存和测试共用参数校验，限制数值范围、请求超时和响应体大小。禁止自动跟随重定向。读取设置只返回 `hasApiKey`，更换服务地址时不得自动沿用旧密钥。日志不记录原文、译文或密钥。
 
@@ -323,7 +321,7 @@ Translate the following text into {{target_language}} (Article title: {{article_
 
 | 类型 | 字段 |
 | --- | --- |
-| INTEGER | `workspace_id`、`user_id`、`max_concurrency`、`max_input_characters`、`max_output_tokens`、`timeout_seconds` |
+| INTEGER | `workspace_id`、`user_id`、`max_concurrency`、`timeout_seconds` |
 | TEXT | `base_url`、`model`、`api_key` |
 
 唯一约束为 `(workspace_id, user_id)`。

@@ -17,8 +17,7 @@ use tokio::{
 };
 
 use super::{
-    DEFAULT_PROMPT_TEMPLATE, DEFAULT_REPEAT_PENALTY, DEFAULT_TEMPERATURE, DEFAULT_TOP_K,
-    DEFAULT_TOP_P, Settings,
+    DEFAULT_PROMPT_TEMPLATE, Settings,
     segments::{split, valid_placeholders},
 };
 use crate::error::{AppError, AppResult};
@@ -31,12 +30,16 @@ const MIN_SPLIT_CHARACTERS: usize = 32;
 const MAX_TRANSIENT_RETRIES: usize = 2;
 const MAX_EMPTY_RETRIES: usize = 1;
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
+const MAX_MODELS_RESPONSE_BYTES: usize = 512 * 1024;
+const MAX_MODELS: usize = 500;
+const MODELS_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_PAUSE_COOLDOWN: Duration = Duration::from_secs(30);
 const DEFAULT_RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(10);
 const DEFAULT_RETRY_BASE_DELAY: Duration = Duration::from_millis(250);
 const MAX_RETRY_AFTER_SECONDS: u64 = 3600;
+const CHUNK_CHARACTERS: usize = 600;
 
 pub(crate) struct Client {
     http: Option<reqwest::Client>,
@@ -79,9 +82,6 @@ impl Client {
         let target_language = target_language_name(language)?;
         let base_url = normalize_base_url(&settings.base_url)?;
         let max_concurrency = positive_usize(settings.max_concurrency, "Max concurrency")?;
-        let max_input_characters =
-            positive_usize(settings.max_input_characters, "Max input characters")?;
-        let max_output_tokens = positive_i64(settings.max_output_tokens, "Max output tokens")?;
         let timeout_seconds = positive_i64(settings.timeout_seconds, "Request timeout")?;
         let timeout = Duration::from_secs(timeout_seconds as u64);
         let profile_key = profile_key(settings, &base_url);
@@ -103,7 +103,6 @@ impl Client {
             url,
             section,
             timeout,
-            max_output_tokens,
             max_concurrency,
             profile_key: &profile_key,
             calls: AtomicUsize::new(0),
@@ -112,7 +111,7 @@ impl Client {
 
         let started = Instant::now();
         let mut translated = Vec::new();
-        let chunks = split(text, max_input_characters);
+        let chunks = split(text, CHUNK_CHARACTERS);
         if chunks.len() > MAX_TOTAL_CALLS {
             return Err(translation_failed(
                 "The translation exceeded the maximum number of model calls.",
@@ -123,7 +122,7 @@ impl Client {
                 continue;
             }
             translated.push(
-                self.translate_chunk(&service, &context, chunk, 0, max_input_characters)
+                self.translate_chunk(&service, &context, chunk, 0, CHUNK_CHARACTERS)
                     .await?,
             );
         }
@@ -143,6 +142,86 @@ impl Client {
             "translation completed"
         );
         Ok(output)
+    }
+
+    pub(crate) async fn list_models(&self, base_url: &str, api_key: &str) -> AppResult<Vec<String>> {
+        let base_url = normalize_base_url(base_url)?;
+        let http = self.http.as_ref().ok_or_else(|| {
+            translation_failed("Unable to initialize the translation connection.")
+        })?;
+        let mut request = http
+            .get(format!("{base_url}/models"))
+            .header(ACCEPT, "application/json")
+            .timeout(MODELS_TIMEOUT);
+        let api_key = api_key.trim();
+        if !api_key.is_empty() {
+            request = request.bearer_auth(api_key);
+        }
+        let response = request.send().await.map_err(|_| {
+            AppError::client(
+                StatusCode::BAD_GATEWAY,
+                "translation_models_failed",
+                "Unable to reach the translation service.",
+            )
+        })?;
+        let status = response.status();
+        if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+            return Err(AppError::client(
+                StatusCode::BAD_GATEWAY,
+                "translation_models_failed",
+                "The translation service rejected the API key.",
+            ));
+        }
+        if !status.is_success() {
+            return Err(AppError::client(
+                StatusCode::BAD_GATEWAY,
+                "translation_models_failed",
+                "Unable to load models from the translation service.",
+            ));
+        }
+        let body = read_limited_body(response, MAX_MODELS_RESPONSE_BYTES)
+            .await
+            .map_err(|_| {
+                AppError::client(
+                    StatusCode::BAD_GATEWAY,
+                    "translation_models_failed",
+                    "Unable to load models from the translation service.",
+                )
+            })?;
+        let value: serde_json::Value = serde_json::from_slice(&body).map_err(|_| {
+            AppError::client(
+                StatusCode::BAD_GATEWAY,
+                "translation_models_failed",
+                "The translation provider returned an invalid model list.",
+            )
+        })?;
+        let Some(data) = value.get("data").and_then(serde_json::Value::as_array) else {
+            return Err(AppError::client(
+                StatusCode::BAD_GATEWAY,
+                "translation_models_failed",
+                "The translation provider returned an invalid model list.",
+            ));
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut models = Vec::new();
+        for item in data {
+            let Some(id) = item.get("id").and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            let id = id.trim();
+            if id.is_empty()
+                || id.len() > 200
+                || id.chars().any(char::is_control)
+                || !seen.insert(id.to_owned())
+            {
+                continue;
+            }
+            models.push(id.to_owned());
+            if models.len() == MAX_MODELS {
+                break;
+            }
+        }
+        Ok(models)
     }
 
     fn service(&self, base_url: &str, limit: usize) -> Arc<ServiceState> {
@@ -631,7 +710,6 @@ struct TranslationContext<'a> {
     url: &'a str,
     section: &'a str,
     timeout: Duration,
-    max_output_tokens: i64,
     max_concurrency: usize,
     profile_key: &'a str,
     calls: AtomicUsize,
@@ -794,11 +872,6 @@ fn request_payload(context: &TranslationContext<'_>, prompt: String) -> serde_js
     serde_json::json!({
         "model": context.settings.model,
         "messages": [{"role": "user", "content": prompt}],
-        "temperature": DEFAULT_TEMPERATURE,
-        "top_p": DEFAULT_TOP_P,
-        "top_k": DEFAULT_TOP_K,
-        "repeat_penalty": DEFAULT_REPEAT_PENALTY,
-        "max_tokens": context.max_output_tokens,
         "stream": false,
     })
 }
@@ -1017,8 +1090,6 @@ mod tests {
             model: "local".into(),
             api_key: String::new(),
             max_concurrency: 1,
-            max_input_characters: 600,
-            max_output_tokens: 128,
             timeout_seconds: 2,
         }
     }
@@ -1095,12 +1166,12 @@ mod tests {
                     assert_eq!(headers["accept"], "application/json");
                     assert_eq!(payload["model"], "local");
                     assert_eq!(payload["stream"], false);
-                    assert_eq!(payload["max_tokens"], 128);
-                    assert_eq!(payload["temperature"], 0.7);
-                    assert_eq!(payload["top_p"], 0.6);
-                    assert_eq!(payload["top_k"], 20);
-                    assert_eq!(payload["repeat_penalty"], 1.05);
                     assert_eq!(payload["messages"][0]["role"], "user");
+                    assert!(payload.get("max_tokens").is_none());
+                    assert!(payload.get("temperature").is_none());
+                    assert!(payload.get("top_p").is_none());
+                    assert!(payload.get("top_k").is_none());
+                    assert!(payload.get("repeat_penalty").is_none());
                     let prompt = payload["messages"][0]["content"].as_str().unwrap();
                     assert!(prompt.contains("Simplified Chinese"));
                     assert!(prompt.contains("Article title: Article title"));
@@ -1131,16 +1202,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sends_fixed_sampling_fields_and_bearer_key() {
+    async fn sends_bearer_key_without_sampling_overrides() {
         let app = Router::new().route(
             "/v1/chat/completions",
             post(
                 |headers: HeaderMap, Json(payload): Json<Value>| async move {
                     assert_eq!(headers["authorization"], "Bearer secret");
-                    assert_eq!(payload["temperature"], 0.7);
-                    assert_eq!(payload["top_p"], 0.6);
-                    assert_eq!(payload["top_k"], 20);
-                    assert_eq!(payload["repeat_penalty"], 1.05);
+                    assert!(payload.get("temperature").is_none());
+                    assert!(payload.get("top_p").is_none());
+                    assert!(payload.get("top_k").is_none());
+                    assert!(payload.get("repeat_penalty").is_none());
+                    assert!(payload.get("max_tokens").is_none());
                     Json(json!({
                         "choices": [{
                             "message": {"content": "hello"},
@@ -1217,8 +1289,7 @@ mod tests {
             }),
         );
         let (base_url, server) = serve(app).await;
-        let mut settings = settings(base_url);
-        settings.max_input_characters = 600;
+        let settings = settings(base_url);
         let result = test_client()
             .translate(&settings, "en", "", "", "", &"word ".repeat(40))
             .await

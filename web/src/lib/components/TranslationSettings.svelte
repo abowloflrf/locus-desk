@@ -9,7 +9,9 @@
     draftFromSettings,
     draftIsDirty,
     emptyTranslationDraft,
+    getTranslationModels,
     getTranslationSettings,
+    modelsRequestFromDraft,
     saveTranslationSettings,
     testTranslationSettings,
     validateTranslationDraft,
@@ -33,6 +35,9 @@
   let loading = $state(true);
   let busy = $state(false);
   let testing = $state(false);
+  let loadingModels = $state(false);
+  let models = $state<string[]>([]);
+  let modelsStatus = $state<string | null>(null);
   let failure = $state<UiError | null>(null);
   let success = $state(false);
   let testSeconds = $state<string | null>(null);
@@ -84,6 +89,38 @@
     success = false;
     testSeconds = null;
     failure = null;
+  }
+
+  async function loadModels() {
+    if (busy || testing || loadingModels) return;
+    clearFeedback();
+    const result = modelsRequestFromDraft(values);
+    const nextErrors = { ...errors };
+    delete nextErrors.baseUrl;
+    delete nextErrors.apiKey;
+    errors = { ...nextErrors, ...result.errors };
+    if (!result.input) {
+      await tick();
+      form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      return;
+    }
+    loadingModels = true;
+    models = [];
+    modelsStatus = null;
+    try {
+      const response = await getTranslationModels(result.input, controller.signal);
+      if (controller.signal.aborted) return;
+      models = response.models;
+      modelsStatus = models.length
+        ? $t('Loaded {count} models.', { count: models.length })
+        : $t('No models returned.');
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        failure = { cause, fallback: 'Unable to load translation models.' };
+      }
+    } finally {
+      loadingModels = false;
+    }
   }
 
   async function save(event: SubmitEvent) {
@@ -156,8 +193,14 @@
       {id}
       {type}
       value={values[key]}
-      oninput={(event) => (values[key] = inputValue(event))}
-      disabled={busy || testing}
+      oninput={(event) => {
+        values[key] = inputValue(event);
+        if (key === 'baseUrl') {
+          models = [];
+          modelsStatus = null;
+        }
+      }}
+      disabled={busy || testing || loadingModels}
       {placeholder}
       {autocomplete}
       spellcheck={false}
@@ -234,15 +277,50 @@
           $t('Appends /chat/completions.'),
           'off',
         )}
-        {@render textField(
-          'model',
-          'translation-model',
-          'Model',
-          'text',
-          $t('Enter a model ID'),
-          undefined,
-          'off',
-        )}
+        <Field.Field data-invalid={Boolean(errors.model)}>
+          <Field.Label for="translation-model">{$t('Model')}</Field.Label>
+          <div class="flex gap-2">
+            <Input
+              class="max-md:min-h-11 min-w-0 flex-1"
+              id="translation-model"
+              type="text"
+              list="translation-model-options"
+              value={values.model}
+              oninput={(event) => (values.model = inputValue(event))}
+              disabled={busy || testing || loadingModels}
+              placeholder={$t('Enter a model ID')}
+              autocomplete="off"
+              spellcheck={false}
+              aria-invalid={Boolean(errors.model)}
+              aria-describedby={errors.model ? 'translation-model-error' : 'translation-model-hint'}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              class="max-md:min-h-11 shrink-0"
+              disabled={busy || testing || loadingModels}
+              onclick={() => void loadModels()}
+            >
+              {#if loadingModels}<Spinner data-icon="inline-start" />{/if}{loadingModels
+                ? $t('Loading models…')
+                : $t('Load models')}
+            </Button>
+          </div>
+          <datalist id="translation-model-options">
+            {#each models as model (model)}
+              <option value={model}></option>
+            {/each}
+          </datalist>
+          <Field.Description id="translation-model-hint">
+            {$t('Load models from the base URL or enter a custom model ID.')}
+          </Field.Description>
+          {#if modelsStatus}
+            <p class="text-xs text-muted-foreground" role="status">{modelsStatus}</p>
+          {/if}
+          {#if errors.model}
+            <Field.Error id="translation-model-error">{$t(errors.model)}</Field.Error>
+          {/if}
+        </Field.Field>
         {@render textField(
           'apiKey',
           'translation-api-key',

@@ -1443,7 +1443,7 @@ async fn validate_sqlite_snapshot(path: &Path) -> DataManagementResult<()> {
         3 => REQUIRED_SCHEMA_V3_TABLES,
         4 => REQUIRED_SCHEMA_V4_TABLES,
         5 => REQUIRED_SCHEMA_V5_TABLES,
-        6..=9 => REQUIRED_SCHEMA_V6_TABLES,
+        6..=10 => REQUIRED_SCHEMA_V6_TABLES,
         _ => {
             return Err(DataManagementError::InvalidBackup {
                 path: path.to_owned(),

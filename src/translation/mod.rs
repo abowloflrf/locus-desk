@@ -12,10 +12,6 @@ use tokio::sync::OnceCell;
 use crate::{error::AppResult, library::LibraryContent};
 
 pub(crate) const DEFAULT_PROMPT_TEMPLATE: &str = "Translate the following text into {{target_language}} (Article title: {{article_title}}; Article URL: {{article_url}}; Section: {{section_title}}). Note that you should only output the translated result without any additional explanation:\n\n{{text}}";
-pub(crate) const DEFAULT_TEMPERATURE: f64 = 0.7;
-pub(crate) const DEFAULT_TOP_P: f64 = 0.6;
-pub(crate) const DEFAULT_TOP_K: i64 = 20;
-pub(crate) const DEFAULT_REPEAT_PENALTY: f64 = 1.05;
 
 #[derive(Clone, serde::Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
@@ -25,8 +21,6 @@ pub(crate) struct Settings {
     #[serde(skip_serializing)]
     pub api_key: String,
     pub max_concurrency: i64,
-    pub max_input_characters: i64,
-    pub max_output_tokens: i64,
     pub timeout_seconds: i64,
 }
 

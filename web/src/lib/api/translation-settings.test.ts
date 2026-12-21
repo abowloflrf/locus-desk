@@ -4,7 +4,9 @@ import { request } from './client';
 import {
   DEFAULT_TRANSLATION_SETTINGS,
   draftFromSettings,
+  getTranslationModels,
   getTranslationSettings,
+  modelsRequestFromDraft,
   saveTranslationSettings,
   testTranslationSettings,
   validateTranslationDraft,
@@ -24,9 +26,7 @@ describe('translation settings API', () => {
       baseUrl: 'http://127.0.0.1:8080/v1',
       model: 'local',
       maxConcurrency: 2,
-      maxInputCharacters: 600,
-      maxOutputTokens: 512,
-      timeoutSeconds: 60,
+      timeoutSeconds: 120,
     });
   });
 
@@ -59,25 +59,44 @@ describe('translation settings API', () => {
     });
   });
 
+  it('requests models from the draft base URL and optional key', async () => {
+    const signal = new AbortController().signal;
+    vi.mocked(request).mockResolvedValue({ models: ['model-a', 'model-b'] });
+    const draft = { ...draftFromSettings(DEFAULT_TRANSLATION_SETTINGS), baseUrl: ' http://127.0.0.1:8080/v1/ ', apiKey: ' secret ' };
+
+    expect(modelsRequestFromDraft(draft)).toEqual({
+      input: { baseUrl: 'http://127.0.0.1:8080/v1', apiKey: 'secret' },
+      errors: {},
+    });
+    await expect(
+      getTranslationModels({ baseUrl: 'http://127.0.0.1:8080/v1', apiKey: 'secret' }, signal),
+    ).resolves.toEqual({ models: ['model-a', 'model-b'] });
+    expect(request).toHaveBeenCalledWith('/settings/translation/models', {
+      method: 'POST',
+      body: { baseUrl: 'http://127.0.0.1:8080/v1', apiKey: 'secret' },
+      signal,
+    });
+  });
+
+  it('blocks model requests with an invalid base URL', () => {
+    const draft = { ...draftFromSettings(DEFAULT_TRANSLATION_SETTINGS), baseUrl: 'ftp://models.example' };
+    expect(modelsRequestFromDraft(draft).input).toBeNull();
+    expect(modelsRequestFromDraft(draft).errors.baseUrl).toBeDefined();
+  });
+
   it('matches the backend numeric limits', () => {
     const draft = draftFromSettings(DEFAULT_TRANSLATION_SETTINGS);
     const boundary = {
       ...draft,
       maxConcurrency: '32',
-      maxInputCharacters: '32',
-      maxOutputTokens: '16384',
       timeoutSeconds: '300',
     };
     expect(validateTranslationDraft(boundary).input).toMatchObject({
       maxConcurrency: 32,
-      maxInputCharacters: 32,
-      maxOutputTokens: 16384,
       timeoutSeconds: 300,
     });
     for (const [field, value] of [
       ['maxConcurrency', '33'],
-      ['maxInputCharacters', '31'],
-      ['maxOutputTokens', '16385'],
       ['timeoutSeconds', '301'],
     ] as const) {
       expect(validateTranslationDraft({ ...boundary, [field]: value }).errors[field]).toBeDefined();

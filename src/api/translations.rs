@@ -14,10 +14,7 @@ use crate::{
     hash::sha256_hex,
     library,
     state::AppState,
-    translation::{
-        DEFAULT_PROMPT_TEMPLATE, DEFAULT_REPEAT_PENALTY, DEFAULT_TEMPERATURE, DEFAULT_TOP_K,
-        DEFAULT_TOP_P, Prepared, Settings, segments::Segment,
-    },
+    translation::{Prepared, Settings, segments::Segment},
     workspace::RequestContext,
 };
 
@@ -115,17 +112,7 @@ impl Snapshot {
             &article.normalized_url,
             &article.original_url,
         ]);
-        let profile = digest((
-            &settings.base_url,
-            &settings.model,
-            DEFAULT_PROMPT_TEMPLATE,
-            DEFAULT_TEMPERATURE,
-            DEFAULT_TOP_P,
-            DEFAULT_TOP_K,
-            DEFAULT_REPEAT_PENALTY,
-            settings.max_input_characters,
-            settings.max_output_tokens,
-        ));
+        let profile = digest(&settings.model);
         let revision = digest((
             "segments-v1",
             workspace,
