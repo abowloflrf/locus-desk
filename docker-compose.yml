@@ -15,13 +15,10 @@ services:
       APP_BIND: 0.0.0.0:7310
       APP_DATA_DIR: /data
       APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Singapore}
-      APP_ADMIN_USERNAME: ${APP_ADMIN_USERNAME:?Set APP_ADMIN_USERNAME}
-      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:?Set APP_ADMIN_PASSWORD}
+      APP_ADMIN_USERNAME: ${APP_ADMIN_USERNAME:?Set APP_ADMIN_USERNAME in .env or the environment}
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:?Set APP_ADMIN_PASSWORD in .env or the environment}
       APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-false}
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
-      - locus-data:/data
+      - ./data:/data
     restart: unless-stopped
-
-volumes:
-  locus-data:

@@ -51,10 +51,11 @@ The frontend runs at `http://127.0.0.1:5173` and proxies `/api` requests to the 
 
 ## Configuration
 
-[env.example](env.example) lists the application and development settings. `make dev` reads
-application variables from the shell; the backend does not automatically load `.env` files.
-To keep local settings in a file, copy `env.example` to the Git-ignored `.env`, edit the credentials
-and other values, then load it before starting:
+[.env.example](.env.example) lists the application and development settings. Docker Compose
+automatically reads `.env` from the project root. `make dev` and the native binary read variables
+from the shell only; they do not load `.env` files. To keep local settings in a file, copy
+`.env.example` to the Git-ignored `.env`, edit the credentials and other values, then load it
+before starting:
 
 ```bash
 set -a
@@ -187,22 +188,36 @@ Open `http://127.0.0.1:7310`. For HTTPS through a reverse proxy, also pass
 
 ### Build locally
 
+Copy the example environment file and set owner credentials:
+
 ```bash
-export APP_ADMIN_USERNAME=admin
-export APP_ADMIN_PASSWORD='replace-with-a-strong-password'
-make docker-up
+cp .env.example .env
 ```
 
-Docker builds and Compose services use host networking. Application data is stored in the `locus-desk_locus-data` volume.
+Then build and start the service directly:
 
-`make docker-up` first builds and loads the image with explicit `network.host` permission, then starts
-Compose with `--no-build`. This avoids Bake's host-network permission prompt during Compose builds.
+```bash
+docker compose up -d --build
+```
 
-Compose requires both owner credential variables on every invocation, even after the database is
-initialized; the application still preserves the stored account. Compose defaults to
-`APP_COOKIE_SECURE=false`; set it to `true` when serving the application through HTTPS.
+Docker Compose loads `.env` automatically, so no variables need to be passed inline. Docker builds
+and Compose services use host networking. Application data is bind-mounted from `./data` to
+`/data`. The container runs as UID/GID 10001, so the host directory must be owned by `10001:10001`
+with mode `0700`:
 
-`make docker-build` and `make docker-up` pass the current Git commit into the image so `--version` and `/api/v1/health` identify the source build.
+```bash
+mkdir -p data
+sudo chown 10001:10001 data
+sudo chmod 0700 data
+```
+
+Compose requires both owner credential variables in `.env` or the shell on every invocation, even
+after the database is initialized; the application still preserves the stored account. Compose
+defaults to `APP_COOKIE_SECURE=false`; set it to `true` when serving the application through HTTPS.
+
+`make docker-up` runs the same Compose build and start, and passes the current Git commit into the
+image so `--version` and `/api/v1/health` identify the source build. Direct `docker compose` builds
+leave `LOCUS_GIT_COMMIT` as `unknown` unless it is set in `.env`.
 
 ### AI settings
 

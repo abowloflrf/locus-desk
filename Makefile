@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help install dev fmt check test build web-build docker-build docker-up docker-down
+.PHONY: help install dev fmt check test build web-build docker-up docker-down
 
 help:
 	@echo "Locus Desk development commands"
@@ -10,7 +10,6 @@ help:
 	@echo "  make check         Run backend and frontend static checks"
 	@echo "  make test          Run the current test suite"
 	@echo "  make build         Build the release binary with embedded frontend assets"
-	@echo "  make docker-build  Build the container image with host networking"
 	@echo "  make docker-up     Build and start the Compose service"
 	@echo "  make docker-down   Stop the Compose service"
 
@@ -40,11 +39,8 @@ build: web-build
 web-build:
 	cd web && pnpm build
 
-docker-build:
-	docker build --allow=network.host --network=host --load --build-arg LOCUS_GIT_COMMIT="$$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)" --tag locus-desk:local .
-
-docker-up: docker-build
-	docker compose --file docker-compose.yml up --no-build -d
+docker-up:
+	LOCUS_GIT_COMMIT="$$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)" docker compose up --build -d
 
 docker-down:
-	docker compose --file docker-compose.yml down
+	docker compose down
