@@ -32,7 +32,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-it('renders translation settings below the AI model settings', async () => {
+it('keeps model drafts across tabs and ignores shortcuts for hidden forms', async () => {
   vi.mocked(getAiSettings).mockResolvedValue({
     baseUrl: 'https://models.example/v1',
     model: 'model-a',
@@ -41,10 +41,22 @@ it('renders translation settings below the AI model settings', async () => {
   const component = mount(SettingsPage, { target: document.body });
   try {
     await vi.waitFor(() => expect(document.querySelector('#translation-model')).not.toBeNull());
-    const headings = [...document.querySelectorAll('h2')].map((heading) =>
-      heading.textContent?.trim(),
-    );
-    expect(headings.indexOf('Translation model')).toBeGreaterThan(headings.indexOf('AI model'));
+    const tabs = document.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+    tabs[1].click();
+    await tick();
+    const model = document.querySelector<HTMLInputElement>('#ai-model')!;
+    model.value = 'draft';
+    model.dispatchEvent(new Event('input', { bubbles: true }));
+    tabs[2].click();
+    await tick();
+    expect(model.closest('[role="tabpanel"]')?.hasAttribute('hidden')).toBe(true);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }));
+    await tick();
+    expect(saveAiSettings).not.toHaveBeenCalled();
+    tabs[1].click();
+    await tick();
+    expect(document.querySelector<HTMLInputElement>('#ai-model')?.value).toBe('draft');
     expect(saveTranslationSettings).not.toHaveBeenCalled();
     expect(testTranslationSettings).not.toHaveBeenCalled();
   } finally {
@@ -67,6 +79,7 @@ it('preserves the saved key, retains failed edits, and clears the new key after 
     });
   const component = mount(SettingsPage, { target: document.body });
   try {
+    document.querySelectorAll<HTMLButtonElement>('[role=tab]')[1].click();
     await vi.waitFor(() => expect(document.querySelector('#ai-model')).not.toBeNull());
     const model = document.querySelector<HTMLInputElement>('#ai-model')!;
     const key = document.querySelector<HTMLInputElement>('#ai-api-key')!;
@@ -102,6 +115,7 @@ it('blocks invalid URLs and focuses the field', async () => {
   vi.mocked(getAiSettings).mockResolvedValue({ baseUrl: '', model: '', hasApiKey: false });
   const component = mount(SettingsPage, { target: document.body });
   try {
+    document.querySelectorAll<HTMLButtonElement>('[role=tab]')[1].click();
     await vi.waitFor(() => expect(document.querySelector('form')).not.toBeNull());
     const input = document.querySelector<HTMLInputElement>('#ai-base-url')!;
     input.value = 'file:///tmp/model';
@@ -129,6 +143,7 @@ it('tests unsaved values, allows retry, and clears results when edited', async (
     .mockResolvedValueOnce({ elapsedMs: 250 });
   const component = mount(SettingsPage, { target: document.body });
   try {
+    document.querySelectorAll<HTMLButtonElement>('[role=tab]')[1].click();
     await vi.waitFor(() => expect(document.querySelector('#ai-model')).not.toBeNull());
     const model = document.querySelector<HTMLInputElement>('#ai-model')!;
     model.value = 'draft';

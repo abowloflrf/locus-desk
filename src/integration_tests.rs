@@ -1634,7 +1634,7 @@ async fn ai_settings_require_auth_and_preserve_private_keys() {
             Method::PUT,
             path,
             Some(&cookie),
-            Some(json!({"baseUrl":"http://localhost:11434/v1", "model":"local", "apiKey":""})),
+            Some(json!({"baseUrl":"http://localhost:11434/v1", "model":"local"})),
         )
         .await;
     assert_eq!(response_json(response).await["hasApiKey"], false);
@@ -1663,7 +1663,10 @@ async fn ai_connection_test_reuses_saved_key_without_saving_drafts() {
                 axum::Json(json!({"choices":[{"message":{"content":"OK"}}]}))
             },
         ),
-    );
+    ).route("/other/chat/completions", axum::routing::post(|headers: axum::http::HeaderMap| async move {
+        assert!(!headers.contains_key("authorization"));
+        axum::Json(json!({"choices":[{"message":{"content":"OK"}}]}))
+    }));
     let server = tokio::spawn(async move {
         axum::serve(listener, provider).await.unwrap();
     });
@@ -1685,7 +1688,6 @@ async fn ai_connection_test_reuses_saved_key_without_saving_drafts() {
             Some(json!({"baseUrl":base_url,"model":"draft"})),
         )
         .await;
-    server.abort();
     assert_eq!(response.status(), StatusCode::OK);
     assert!(response_json(response).await["elapsedMs"].is_number());
     let saved = response_json(
@@ -1695,15 +1697,15 @@ async fn ai_connection_test_reuses_saved_key_without_saving_drafts() {
     .await;
     assert_eq!(saved["model"], "saved");
     let response = app
-        .request(Method::POST, path, Some(&cookie), Some(payload))
+        .request(
+            Method::POST,
+            path,
+            Some(&cookie),
+            Some(json!({"baseUrl":format!("http://{address}/other"),"model":"draft"})),
+        )
         .await;
-    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(
-        !response_json(response)
-            .await
-            .to_string()
-            .contains("saved-test-key")
-    );
+    server.abort();
+    assert_eq!(response.status(), StatusCode::OK);
 }
 
 #[tokio::test]

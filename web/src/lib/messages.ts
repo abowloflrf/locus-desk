@@ -1,12 +1,10 @@
 export const chineseMessages = {
-  'Configure a separate OpenAI-compatible service for bilingual reading. When translation is on, passages and page context, including titles and URLs, are sent to it.':
-    '为双语阅读单独配置兼容 OpenAI 接口的服务。开启翻译时，文章段落及标题、网址等上下文会发送给该服务。',
-  'Appends /chat/completions.': '自动追加 /chat/completions。',
-  'Saved. Leave blank to keep it; changing the base URL requires a new key.':
-    '密钥已保存，留空即可保留。更换基础地址后不会沿用旧密钥。',
-  'Optional. Stored on the server for this workspace.': '可选，保存在当前工作区的服务端。',
-  'Uses the current draft and a small amount of API credit. Does not save changes.':
-    '使用当前填写的配置测试，可能消耗少量 API 额度。不会保存更改。',
+  'Bilingual reading sends passages, titles and URLs to this OpenAI-compatible service.':
+    '双语阅读会将文章段落、标题和网址发送给此兼容 OpenAI 的服务。',
+  'New address. Saving without a key removes the previous key.':
+    '地址已更改。留空保存将清除旧密钥。',
+  'Optional. Stored on the server for your account.': '可选，密钥保存在服务端，供当前账号使用。',
+  'Testing may use API credit and does not save changes.': '测试可能消耗 API 额度，不会保存更改。',
   'Translation model not configured': '尚未配置翻译模型',
   'Translation paused': '翻译已暂停',
   'Translation complete.': '翻译完成。',
@@ -219,34 +217,23 @@ export const chineseMessages = {
   'Updating memos…': '正在更新备忘录…',
   'Loading memos…': '正在加载备忘录…',
   'Memos are unavailable': '备忘录暂不可用',
-  'AI model': 'AI 模型',
+  'Summary model': '摘要模型',
   'Configure an OpenAI-compatible provider for article summaries in Library.':
     '配置兼容 OpenAI 的服务，为阅读库中的文章生成摘要。',
-  'Generate summaries manually from the top of any prepared Library article.':
-    '打开已提取正文的文章，可在文首手动生成摘要。',
   'Loading settings…': '正在加载设置…',
   'Base URL': 'API 基础地址',
-  "Use your provider's API base URL, including its version path, such as /v1.":
-    '填写服务商提供的 API 基础地址，并包含版本路径（例如 /v1）。',
   'API key': 'API 密钥',
-  'Stored on the server for your account in this workspace.':
-    '密钥存储在服务器上，供你在此工作区使用。',
   Model: '模型',
   'Enter a model ID': '输入模型 ID',
   'Load models': '获取模型列表',
   'Loading models…': '正在获取模型列表…',
   'Loaded {count} models.': '已获取 {count} 个模型。',
   'No models returned.': '未返回模型列表。',
-  'Load models from the base URL or enter a custom model ID.':
-    '可从基础地址获取模型列表，也可直接输入自定义模型 ID。',
   'Unable to load translation models.': '无法获取翻译模型列表。',
   'Unable to reach the translation service.': '无法连接到翻译服务。',
   'The translation service rejected the API key.': '翻译服务拒绝了 API 密钥。',
   'Unable to load models from the translation service.': '无法从翻译服务获取模型列表。',
   'The translation provider returned an invalid model list.': '翻译服务返回了无效的模型列表。',
-  'Enter the exact model ID provided by your service.': '填写服务商提供的模型 ID。',
-  'Testing sends a short request to your provider and may use a small amount of API credit. It does not save changes.':
-    '测试会向服务商发送一条简短请求，可能消耗少量 API 额度。测试时不会保存更改。',
   'Waiting for the model…': '正在等待模型响应…',
   Close: '关闭',
   'Collapse AI summary': '收起 AI 摘要',
@@ -376,7 +363,6 @@ export const chineseMessages = {
   'Key saved · enter a new key to replace it': '密钥已保存 · 输入新密钥即可替换',
   'Enter your API key': '输入 API 密钥',
   'Leave blank to keep your saved key.': '留空以保留已保存的密钥。',
-  'Optional for providers that do not require authentication.': '服务商无需认证时可留空。',
   'Save settings': '保存设置',
   'Testing…': '正在测试…',
   'Test connection': '测试连接',
@@ -447,8 +433,6 @@ export const chineseMessages = {
   'Use an HTTP or HTTPS base URL without credentials, query parameters, or fragments.':
     '请使用不含凭据、查询参数或片段的 HTTP 或 HTTPS 基础地址。',
   'The API key is too long or contains control characters.': 'API 密钥过长或包含控制字符。',
-  'The base URL changed. Enter an API key to test this endpoint.':
-    '基础地址已更改，请输入 API 密钥后再测试此端点。',
   'The provider rejected authentication. Check the API key and model permissions.':
     '服务商拒绝了认证，请检查 API 密钥和模型权限。',
   'The endpoint or model was not found. Check the base URL and model ID.':

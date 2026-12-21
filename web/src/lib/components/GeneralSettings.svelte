@@ -43,44 +43,44 @@
   }
 </script>
 
-<section class="mb-12 max-w-[560px]" aria-labelledby="general-settings-title">
-  <h2 id="general-settings-title" class="mb-6 text-base font-semibold">{$t('General')}</h2>
-  {#if loading || (!$preference && !error)}
-    <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
-      <Spinner />
-      {$t('Loading language…')}
-    </p>
-  {:else if $preference}
-    <Field.Group>
-      <Field.Field data-invalid={Boolean(error)}>
-        <Field.Title id="language-label">{$t('Language')}</Field.Title>
-        <ToggleGroup.Root
-          type="single"
-          bind:value={() => $preference ?? '', (value) => void changeLanguage(value)}
-          aria-disabled={$saving}
-          variant="segmented"
-          spacing={2}
-          aria-labelledby="language-label"
-          aria-describedby={error ? 'language-description language-error' : 'language-description'}
-          aria-invalid={Boolean(error)}
-        >
-          <ToggleGroup.Item value="zh-CN" class="min-h-11" lang="zh-CN">简体中文</ToggleGroup.Item>
-          <ToggleGroup.Item value="en" class="min-h-11" lang="en">English</ToggleGroup.Item>
-        </ToggleGroup.Root>
-        <Field.Description id="language-description">
-          {$t(
-            'Used for the interface and new AI summaries. Regenerate existing summaries to change their language.',
-          )}
-        </Field.Description>
-        {#if error}<Field.Error id="language-error" role="alert">{error}</Field.Error>{/if}
-      </Field.Field>
-    </Field.Group>
-  {:else if error}
-    <StatusMessage tone="error">{error}</StatusMessage>
-    <Button variant="outline" onclick={() => void load()}>{$t('Retry language settings')}</Button>
-  {/if}
-  {#if $saving}<p role="status" class="mt-3 text-sm text-muted-foreground"
-      >{$t('Saving language…')}</p
-    >{/if}
-  {#if saved}<StatusMessage tone="success">{$t('Language saved.')}</StatusMessage>{/if}
-</section>
+{#if loading || (!$preference && !error)}
+  <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
+    <Spinner />
+    {$t('Loading language…')}
+  </p>
+{:else if $preference}
+  <Field.Group>
+    <Field.Field
+      class="sm:grid sm:grid-cols-[1fr_auto] sm:items-center sm:gap-x-6"
+      data-invalid={Boolean(error)}
+    >
+      <Field.Title id="language-label">{$t('Language')}</Field.Title>
+      <ToggleGroup.Root
+        type="single"
+        class="sm:col-start-2 sm:row-span-2 sm:row-start-1"
+        bind:value={() => $preference ?? '', (value) => void changeLanguage(value)}
+        aria-disabled={$saving}
+        variant="segmented"
+        spacing={2}
+        aria-labelledby="language-label"
+        aria-describedby={error ? 'language-description language-error' : 'language-description'}
+        aria-invalid={Boolean(error)}
+      >
+        <ToggleGroup.Item value="zh-CN" class="min-h-11" lang="zh-CN">简体中文</ToggleGroup.Item>
+        <ToggleGroup.Item value="en" class="min-h-11" lang="en">English</ToggleGroup.Item>
+      </ToggleGroup.Root>
+      <Field.Description id="language-description">
+        {$t(
+          'Used for the interface and new AI summaries. Regenerate existing summaries to change their language.',
+        )}
+      </Field.Description>
+      {#if error}<Field.Error id="language-error" role="alert">{error}</Field.Error>{/if}
+    </Field.Field>
+  </Field.Group>
+{:else if error}
+  <StatusMessage tone="error">{error}</StatusMessage>
+  <Button variant="outline" onclick={() => void load()}>{$t('Retry language settings')}</Button>
+{/if}
+{#if $saving}<p role="status" class="mt-3 text-sm text-muted-foreground">{$t('Saving language…')}</p
+  >{/if}
+{#if saved}<StatusMessage tone="success">{$t('Language saved.')}</StatusMessage>{/if}

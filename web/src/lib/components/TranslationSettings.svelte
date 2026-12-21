@@ -21,6 +21,8 @@
     type TranslationSettings,
     type TranslationSettingsInput,
   } from '../api/translation-settings';
+  import ProviderFields from './ProviderFields.svelte';
+  import ModelActions from './ModelActions.svelte';
   import StatusMessage from './StatusMessage.svelte';
   import { Button } from './ui/button';
   import * as Field from './ui/field';
@@ -176,46 +178,6 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-{#snippet textField(
-  key: 'baseUrl' | 'model' | 'apiKey',
-  id: string,
-  label: StaticMessageKey,
-  type: 'url' | 'text' | 'password',
-  placeholder: string,
-  hint: string | undefined,
-  autocomplete: 'off' | 'new-password',
-)}
-  {@const fieldError = errors[key]}
-  <Field.Field data-invalid={Boolean(fieldError)}>
-    <Field.Label for={id}>{$t(label)}</Field.Label>
-    <Input
-      class="max-md:min-h-11"
-      {id}
-      {type}
-      value={values[key]}
-      oninput={(event) => {
-        values[key] = inputValue(event);
-        if (key === 'baseUrl') {
-          models = [];
-          modelsStatus = null;
-        }
-      }}
-      disabled={busy || testing || loadingModels}
-      {placeholder}
-      {autocomplete}
-      spellcheck={false}
-      aria-invalid={Boolean(fieldError)}
-      aria-describedby={fieldError ? `${id}-error` : hint ? `${id}-hint` : undefined}
-    />
-    {#if hint}
-      <Field.Description id={`${id}-hint`}>{hint}</Field.Description>
-    {/if}
-    {#if fieldError}
-      <Field.Error id={`${id}-error`}>{$t(fieldError)}</Field.Error>
-    {/if}
-  </Field.Field>
-{/snippet}
-
 {#snippet numericField(field: NumericFieldConfig)}
   {@const id = field.id}
   {@const fieldError = errors[field.key]}
@@ -242,145 +204,99 @@
   </Field.Field>
 {/snippet}
 
-<section class="mb-12 max-w-[560px]" aria-labelledby="translation-settings-title">
-  <div class="mb-8">
-    <h2 id="translation-settings-title" class="mb-2 text-base font-semibold">
-      {$t('Translation model')}
-    </h2>
-    <p class="text-sm leading-6 text-muted-foreground">
-      {$t(
-        'Configure a separate OpenAI-compatible service for bilingual reading. When translation is on, passages and page context, including titles and URLs, are sent to it.',
-      )}
-    </p>
-  </div>
-
-  {#if loading}
-    <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
-      <Spinner />
-      {$t('Loading settings…')}
-    </p>
-  {:else if loaded}
-    <form
-      bind:this={form}
-      onsubmit={save}
-      oninput={clearFeedback}
-      novalidate
-      aria-busy={busy || testing}
-    >
-      <Field.Group class="gap-5">
-        {@render textField(
-          'baseUrl',
-          'translation-base-url',
-          'Base URL',
-          'url',
-          'http://127.0.0.1:8080/v1',
-          $t('Appends /chat/completions.'),
-          'off',
-        )}
-        <Field.Field data-invalid={Boolean(errors.model)}>
-          <Field.Label for="translation-model">{$t('Model')}</Field.Label>
-          <div class="flex gap-2">
-            <Input
-              class="max-md:min-h-11 min-w-0 flex-1"
-              id="translation-model"
-              type="text"
-              list="translation-model-options"
-              value={values.model}
-              oninput={(event) => (values.model = inputValue(event))}
-              disabled={busy || testing || loadingModels}
-              placeholder={$t('Enter a model ID')}
-              autocomplete="off"
-              spellcheck={false}
-              aria-invalid={Boolean(errors.model)}
-              aria-describedby={errors.model ? 'translation-model-error' : 'translation-model-hint'}
-            />
-            <Button
-              type="button"
-              variant="outline"
-              class="max-md:min-h-11 shrink-0"
-              disabled={busy || testing || loadingModels}
-              onclick={() => void loadModels()}
-            >
-              {#if loadingModels}<Spinner data-icon="inline-start" />{/if}{loadingModels
-                ? $t('Loading models…')
-                : $t('Load models')}
-            </Button>
-          </div>
-          <datalist id="translation-model-options">
-            {#each models as model (model)}
-              <option value={model}></option>
-            {/each}
-          </datalist>
-          <Field.Description id="translation-model-hint">
-            {$t('Load models from the base URL or enter a custom model ID.')}
-          </Field.Description>
-          {#if modelsStatus}
-            <p class="text-xs text-muted-foreground" role="status">{modelsStatus}</p>
-          {/if}
-          {#if errors.model}
-            <Field.Error id="translation-model-error">{$t(errors.model)}</Field.Error>
-          {/if}
-        </Field.Field>
-        {@render textField(
-          'apiKey',
-          'translation-api-key',
-          'API key',
-          'password',
-          saved?.hasApiKey
-            ? $t('Key saved · enter a new key to replace it')
-            : $t('Enter your API key'),
-          saved?.hasApiKey
-            ? $t('Saved. Leave blank to keep it; changing the base URL requires a new key.')
-            : $t('Optional. Stored on the server for this workspace.'),
-          'new-password',
-        )}
-
-        <Field.Group class="grid gap-4 sm:grid-cols-2">
-          {#each BASIC_NUMERIC_FIELDS as field (field.key)}
-            {@render numericField(field)}
+<p class="mb-6 text-sm leading-6 text-muted-foreground">
+  {$t('Bilingual reading sends passages, titles and URLs to this OpenAI-compatible service.')}
+</p>
+{#if loading}
+  <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
+    <Spinner />
+    {$t('Loading settings…')}
+  </p>
+{:else if loaded}
+  <form
+    bind:this={form}
+    onsubmit={save}
+    oninput={clearFeedback}
+    novalidate
+    aria-busy={busy || testing}
+  >
+    <Field.Group class="gap-5">
+      <ProviderFields
+        prefix="translation"
+        bind:baseUrl={values.baseUrl}
+        bind:apiKey={values.apiKey}
+        {saved}
+        {errors}
+        disabled={busy || testing || loadingModels}
+        onProviderInput={() => {
+          models = [];
+          modelsStatus = null;
+        }}
+      />
+      <Field.Field data-invalid={Boolean(errors.model)}>
+        <Field.Label for="translation-model">{$t('Model')}</Field.Label>
+        <div class="flex gap-2">
+          <Input
+            class="max-md:min-h-11 min-w-0 flex-1"
+            id="translation-model"
+            type="text"
+            list="translation-model-options"
+            value={values.model}
+            oninput={(event) => (values.model = inputValue(event))}
+            disabled={busy || testing || loadingModels}
+            placeholder={$t('Enter a model ID')}
+            autocomplete="off"
+            spellcheck={false}
+            aria-invalid={Boolean(errors.model)}
+            aria-describedby={errors.model ? 'translation-model-error' : undefined}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            class="max-md:min-h-11 shrink-0"
+            disabled={busy || testing || loadingModels}
+            onclick={() => void loadModels()}
+          >
+            {#if loadingModels}<Spinner data-icon="inline-start" />{/if}{loadingModels
+              ? $t('Loading models…')
+              : $t('Load models')}
+          </Button>
+        </div>
+        <datalist id="translation-model-options">
+          {#each models as model (model)}
+            <option value={model}></option>
           {/each}
-        </Field.Group>
+        </datalist>
+        {#if modelsStatus}
+          <p class="text-xs text-muted-foreground" role="status">{modelsStatus}</p>
+        {/if}
+        {#if errors.model}
+          <Field.Error id="translation-model-error">{$t(errors.model)}</Field.Error>
+        {/if}
+      </Field.Field>
+      <Field.Group class="grid gap-4 min-[360px]:grid-cols-2">
+        {#each BASIC_NUMERIC_FIELDS as field (field.key)}
+          {@render numericField(field)}
+        {/each}
       </Field.Group>
+    </Field.Group>
 
-      <div class="mt-8 flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={busy || testing || !dirty}>
-          {#if busy}<Spinner data-icon="inline-start" />{/if}{busy
-            ? $t('Saving…')
-            : $t('Save settings')}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy || testing}
-          onclick={() => void testConnection()}
-        >
-          {#if testing}<Spinner data-icon="inline-start" />{/if}{testing
-            ? $t('Testing…')
-            : $t('Test connection')}
-        </Button>
-        <span class="text-xs text-muted-foreground" aria-live="polite"
-          >{dirty ? $t('Unsaved changes') : ''}</span
-        >
-      </div>
-      <p class="mt-3 text-xs leading-5 text-muted-foreground">
-        {$t('Uses the current draft and a small amount of API credit. Does not save changes.')}
-      </p>
-    </form>
-  {/if}
+    <ModelActions {busy} {testing} {dirty} {testConnection} />
+  </form>
+{/if}
 
-  {#if error}<StatusMessage tone="error">{error}</StatusMessage>{/if}
-  {#if !loading && !loaded}
-    <Button variant="outline" onclick={() => void load()}>{$t('Try again')}</Button>
-  {/if}
-  {#if testing}
-    <p class="mt-3 text-sm text-muted-foreground" role="status">
-      {$t('Waiting for the model…')}
-    </p>
-  {/if}
-  {#if testSeconds !== null}
-    <StatusMessage tone="success">
-      {$t('Connection successful. Model responded in {seconds} s.', { seconds: testSeconds })}
-    </StatusMessage>
-  {/if}
-  {#if success}<StatusMessage tone="success">{$t('Settings saved.')}</StatusMessage>{/if}
-</section>
+{#if error}<StatusMessage tone="error">{error}</StatusMessage>{/if}
+{#if !loading && !loaded}
+  <Button variant="outline" onclick={() => void load()}>{$t('Try again')}</Button>
+{/if}
+{#if testing}
+  <p class="mt-3 text-sm text-muted-foreground" role="status">
+    {$t('Waiting for the model…')}
+  </p>
+{/if}
+{#if testSeconds !== null}
+  <StatusMessage tone="success">
+    {$t('Connection successful. Model responded in {seconds} s.', { seconds: testSeconds })}
+  </StatusMessage>
+{/if}
+{#if success}<StatusMessage tone="success">{$t('Settings saved.')}</StatusMessage>{/if}

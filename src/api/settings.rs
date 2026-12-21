@@ -98,7 +98,8 @@ async fn save(
     let api_key = input.api_key.as_deref().map(str::trim);
     let settings = sqlx::query_as::<_, AiSettings>(
         "INSERT INTO ai_settings (workspace_id, user_id, base_url, model, api_key) VALUES (?, ?, ?, ?, COALESCE(?, ''))
-         ON CONFLICT (workspace_id, user_id) DO UPDATE SET base_url = excluded.base_url, model = excluded.model, api_key = COALESCE(?, ai_settings.api_key)
+         ON CONFLICT (workspace_id, user_id) DO UPDATE SET base_url = excluded.base_url, model = excluded.model, api_key = CASE WHEN ? IS NULL AND ai_settings.base_url = excluded.base_url
+                        THEN ai_settings.api_key ELSE excluded.api_key END
          RETURNING base_url, model, api_key != '' AS has_api_key",
     ).bind(context.workspace_id).bind(context.user_id).bind(base_url).bind(model).bind(api_key).bind(api_key)
     .fetch_one(state.pool()).await?;
@@ -149,27 +150,18 @@ async fn test_connection(
 ) -> AppResult<Json<ConnectionResult>> {
     validate_settings(&input)?;
     let base_url = input.base_url.trim().trim_end_matches('/');
-    let key =
-        match input.api_key.as_deref() {
-            Some(key) => key.trim().to_owned(),
-            None => {
-                let saved = sqlx::query_as::<_, (String, String)>(
-                "SELECT base_url, api_key FROM ai_settings WHERE workspace_id = ? AND user_id = ?",
-            ).bind(context.workspace_id).bind(context.user_id).fetch_optional(state.pool()).await?;
-                match saved {
-                    Some((saved_url, key)) if !key.is_empty() => {
-                        // Never forward a stored credential to an untested replacement endpoint.
-                        if saved_url != base_url {
-                            return Err(AppError::validation(
-                                "The base URL changed. Enter an API key to test this endpoint.",
-                            ));
-                        }
-                        key
-                    }
-                    _ => String::new(),
-                }
-            }
-        };
+    let key = match input.api_key.as_deref() {
+        Some(key) => key.trim().to_owned(),
+        None => sqlx::query_scalar::<_, String>(
+            "SELECT api_key FROM ai_settings WHERE workspace_id = ? AND user_id = ? AND base_url = ?",
+        )
+        .bind(context.workspace_id)
+        .bind(context.user_id)
+        .bind(base_url)
+        .fetch_optional(state.pool())
+        .await?
+        .unwrap_or_default(),
+    };
     probe_model(base_url, input.model.trim(), &key, Duration::from_secs(30))
         .await
         .map(Json)

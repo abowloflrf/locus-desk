@@ -2,6 +2,9 @@
   import { getLocale, type UiError } from '$lib/locale';
 
   import { onMount, tick } from 'svelte';
+  import { Tabs } from 'bits-ui';
+  import ModelActions from '../components/ModelActions.svelte';
+  import ProviderFields from '../components/ProviderFields.svelte';
   import GeneralSettings from '../components/GeneralSettings.svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Field from '$lib/components/ui/field';
@@ -14,6 +17,12 @@
 
   const { t } = getLocale();
 
+  const tabs = [
+    ['general', 'General'],
+    ['summary', 'Summary model'],
+    ['translation', 'Translation model'],
+  ] as const;
+  let active = $state('general');
   let saved = $state<AiSettings | null>(null);
   let baseUrl = $state('');
   let model = $state('');
@@ -132,6 +141,7 @@
   function handleKeydown(event: KeyboardEvent) {
     const targetForm = event.target instanceof Element ? event.target.closest('form') : null;
     if (
+      active === 'summary' &&
       !event.defaultPrevented &&
       !(targetForm && targetForm !== form) &&
       (event.ctrlKey || event.metaKey) &&
@@ -152,141 +162,82 @@
   <header class="page-header">
     <h1 class="max-md:sr-only">{$t('Settings')}</h1>
   </header>
-  <GeneralSettings />
-  <section class="mb-12 max-w-[560px]" aria-labelledby="ai-settings-title">
-    <div class="mb-8">
-      <h2 id="ai-settings-title" class="mb-2 text-base font-semibold">{$t('AI model')}</h2>
-      <p class="text-sm leading-6 text-muted-foreground">
+  <Tabs.Root bind:value={active} class="max-w-[640px]">
+    <Tabs.List aria-label={$t('Settings')} class="mb-6 flex gap-5 border-b max-sm:gap-0">
+      {#each tabs as [value, label] (value)}
+        <Tabs.Trigger
+          {value}
+          class="-mb-px min-h-11 border-b-2 border-transparent text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:border-foreground data-[state=active]:text-foreground max-sm:flex-1"
+        >
+          {$t(label)}
+        </Tabs.Trigger>
+      {/each}
+    </Tabs.List>
+    <Tabs.Content value="general"><GeneralSettings /></Tabs.Content>
+    <Tabs.Content value="summary">
+      <p class="mb-6 text-sm leading-6 text-muted-foreground">
         {$t('Configure an OpenAI-compatible provider for article summaries in Library.')}
       </p>
-      <p class="mt-2 text-xs leading-5 text-muted-foreground">
-        {$t('Generate summaries manually from the top of any prepared Library article.')}
-      </p>
-    </div>
-    {#if loading}
-      <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner />
-        {$t('Loading settings…')}
-      </p>
-    {:else if saved}
-      <form
-        bind:this={form}
-        onsubmit={save}
-        oninput={() => {
-          success = false;
-          testSeconds = null;
-          failure = null;
-        }}
-        novalidate
-        aria-busy={busy || testing}
-      >
-        <Field.Group>
-          <Field.Field data-invalid={Boolean(errors.baseUrl)}>
-            <Field.Label for="ai-base-url">{$t('Base URL')}</Field.Label>
-            <Input
-              class="max-md:min-h-11"
-              id="ai-base-url"
-              type="url"
-              bind:value={baseUrl}
-              disabled={busy || testing}
-              placeholder="https://api.example.com/v1"
-              autocomplete="off"
-              spellcheck={false}
-              aria-invalid={Boolean(errors.baseUrl)}
-              aria-describedby={errors.baseUrl ? 'ai-url-error' : 'ai-url-hint'}
-            />
-            <Field.Description id="ai-url-hint"
-              >{$t(
-                "Use your provider's API base URL, including its version path, such as /v1.",
-              )}</Field.Description
-            >
-            {#if errors.baseUrl}<Field.Error id="ai-url-error">{$t(errors.baseUrl)}</Field.Error
-              >{/if}
-          </Field.Field>
-          <Field.Field data-invalid={Boolean(errors.apiKey)}>
-            <Field.Label for="ai-api-key">{$t('API key')}</Field.Label>
-            <Input
-              class="max-md:min-h-11"
-              id="ai-api-key"
-              type="password"
-              bind:value={apiKey}
-              disabled={busy || testing}
-              placeholder={saved.hasApiKey
-                ? $t('Key saved · enter a new key to replace it')
-                : $t('Enter your API key')}
-              autocomplete="new-password"
-              spellcheck={false}
-              aria-invalid={Boolean(errors.apiKey)}
-              aria-describedby={errors.apiKey ? 'ai-key-error' : 'ai-key-hint'}
-            />
-            <Field.Description id="ai-key-hint"
-              >{saved.hasApiKey
-                ? $t('Leave blank to keep your saved key.')
-                : $t('Optional for providers that do not require authentication.')}
-              {$t('Stored on the server for your account in this workspace.')}</Field.Description
-            >
-            {#if errors.apiKey}<Field.Error id="ai-key-error">{$t(errors.apiKey)}</Field.Error>{/if}
-          </Field.Field>
-          <Field.Field data-invalid={Boolean(errors.model)}>
-            <Field.Label for="ai-model">{$t('Model')}</Field.Label>
-            <Input
-              class="max-md:min-h-11"
-              id="ai-model"
-              bind:value={model}
-              disabled={busy || testing}
-              placeholder={$t('Enter a model ID')}
-              autocomplete="off"
-              spellcheck={false}
-              aria-invalid={Boolean(errors.model)}
-              aria-describedby={errors.model ? 'ai-model-error' : 'ai-model-hint'}
-            />
-            <Field.Description id="ai-model-hint"
-              >{$t('Enter the exact model ID provided by your service.')}</Field.Description
-            >
-            {#if errors.model}<Field.Error id="ai-model-error">{$t(errors.model)}</Field.Error>{/if}
-          </Field.Field>
-        </Field.Group>
-        <div class="mt-8 flex flex-wrap items-center gap-3">
-          <Button class="max-md:min-h-11" type="submit" disabled={busy || testing || !dirty}
-            >{#if busy}<Spinner data-icon="inline-start" />{/if}{busy
-              ? $t('Saving…')
-              : $t('Save settings')}</Button
-          >
-          <Button
-            class="max-md:min-h-11"
-            type="button"
-            variant="outline"
-            disabled={busy || testing}
-            onclick={() => void testConnection()}
-          >
-            {#if testing}<Spinner data-icon="inline-start" />{/if}{testing
-              ? $t('Testing…')
-              : $t('Test connection')}
-          </Button>
-          <span class="text-xs text-muted-foreground" aria-live="polite"
-            >{dirty ? $t('Unsaved changes') : ''}</span
-          >
-        </div>
-        <p class="mt-3 text-xs leading-5 text-muted-foreground">
-          {$t(
-            'Testing sends a short request to your provider and may use a small amount of API credit. It does not save changes.',
-          )}
+      {#if loading}
+        <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner />
+          {$t('Loading settings…')}
         </p>
-      </form>
-    {/if}
-    {#if error}<StatusMessage tone="error">{error}</StatusMessage>{/if}
-    {#if !loading && !saved}<Button variant="outline" onclick={() => void load()}
-        >{$t('Try again')}</Button
-      >{/if}
-    {#if testing}<p class="mt-3 text-sm text-muted-foreground" role="status">
-        {$t('Waiting for the model…')}
-      </p>{/if}
-    {#if testSeconds !== null}<StatusMessage tone="success"
-        >{$t('Connection successful. Model responded in {seconds} s.', {
-          seconds: testSeconds,
-        })}</StatusMessage
-      >{/if}
-    {#if success}<StatusMessage tone="success">{$t('Settings saved.')}</StatusMessage>{/if}
-  </section>
-  <TranslationSettings />
+      {:else if saved}
+        <form
+          bind:this={form}
+          onsubmit={save}
+          oninput={() => {
+            success = false;
+            testSeconds = null;
+            failure = null;
+          }}
+          novalidate
+          aria-busy={busy || testing}
+        >
+          <Field.Group class="gap-5">
+            <ProviderFields
+              prefix="ai"
+              bind:baseUrl
+              bind:apiKey
+              {saved}
+              {errors}
+              disabled={busy || testing}
+            />
+            <Field.Field data-invalid={Boolean(errors.model)}>
+              <Field.Label for="ai-model">{$t('Model')}</Field.Label>
+              <Input
+                class="max-md:min-h-11"
+                id="ai-model"
+                bind:value={model}
+                disabled={busy || testing}
+                placeholder={$t('Enter a model ID')}
+                autocomplete="off"
+                spellcheck={false}
+                aria-invalid={Boolean(errors.model)}
+                aria-describedby={errors.model ? 'ai-model-error' : undefined}
+              />
+              {#if errors.model}<Field.Error id="ai-model-error">{$t(errors.model)}</Field.Error
+                >{/if}
+            </Field.Field>
+          </Field.Group>
+          <ModelActions {busy} {testing} {dirty} {testConnection} />
+        </form>
+      {/if}
+      {#if error}<StatusMessage tone="error">{error}</StatusMessage>{/if}
+      {#if !loading && !saved}<Button variant="outline" onclick={() => void load()}
+          >{$t('Try again')}</Button
+        >{/if}
+      {#if testing}<p class="mt-3 text-sm text-muted-foreground" role="status">
+          {$t('Waiting for the model…')}
+        </p>{/if}
+      {#if testSeconds !== null}<StatusMessage tone="success"
+          >{$t('Connection successful. Model responded in {seconds} s.', {
+            seconds: testSeconds,
+          })}</StatusMessage
+        >{/if}
+      {#if success}<StatusMessage tone="success">{$t('Settings saved.')}</StatusMessage>{/if}
+    </Tabs.Content>
+    <Tabs.Content value="translation"><TranslationSettings /></Tabs.Content>
+  </Tabs.Root>
 </div>
