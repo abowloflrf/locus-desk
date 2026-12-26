@@ -1,12 +1,11 @@
 <script lang="ts">
   import Maximize from '@lucide/svelte/icons/maximize';
-  import Plus from '@lucide/svelte/icons/plus';
   import { getLocale } from '$lib/locale';
 
   import { flushSync, onMount, tick, untrack } from 'svelte';
-  import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
   import * as Field from '$lib/components/ui/field';
   import * as InputGroup from '$lib/components/ui/input-group';
+  import * as Kbd from '$lib/components/ui/kbd';
   import { Button } from '$lib/components/ui/button';
   import { Spinner } from '$lib/components/ui/spinner';
 
@@ -34,10 +33,8 @@
   const busy = $derived(submitting || drafts?.isSaving(newMemoDraftKey) === true);
   let error = $state<string | null>(null);
   let engaged = $state(false);
-  let menuOpen = $state(false);
   let focusingOnOpen = false;
-  let menuDismissedOutside = false;
-  const showActions = $derived(engaged || menuOpen || Boolean(content) || busy || Boolean(error));
+  const showActions = $derived(engaged || Boolean(content) || busy || Boolean(error));
   let inputGroup = $state<HTMLDivElement | null>(null);
   let textarea = $state<HTMLTextAreaElement | null>(null);
 
@@ -125,16 +122,7 @@
 
   function handleFocusOut(event: FocusEvent): void {
     const next = event.relatedTarget;
-    if (!menuOpen && !(next instanceof Node && inputGroup?.contains(next))) engaged = false;
-  }
-
-  async function handleMenuClose(event: Event): Promise<void> {
-    if (menuDismissedOutside) {
-      menuDismissedOutside = false;
-      event.preventDefault();
-    }
-    await tick();
-    if (!menuOpen && inputGroup && !inputGroup.contains(document.activeElement)) engaged = false;
+    if (!(next instanceof Node && inputGroup?.contains(next))) engaged = false;
   }
 
   function resizeTextarea(): void {
@@ -150,6 +138,7 @@
     <Field.Label class="sr-only" for="note-composer-input">{$t('Memo content')}</Field.Label>
     <InputGroup.Root
       bind:ref={inputGroup}
+      class="bg-card"
       onfocusin={() => {
         if (!focusingOnOpen) engaged = true;
       }}
@@ -181,57 +170,42 @@
         <div class="min-h-0">
           <div class="flex items-center gap-2 px-2.5 pt-1.5 pb-2">
             {#if onFocusEdit}
-              <DropdownMenu.Root bind:open={menuOpen}>
-                <DropdownMenu.Trigger disabled={busy}>
-                  {#snippet child({ props })}
-                    <Button
-                      {...props}
-                      aria-label={$t('Memo composer actions')}
-                      class="min-h-11 min-w-11 md:min-h-0 md:min-w-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-                      size="icon-sm"
-                      variant="ghost"
-                    >
-                      <Plus aria-hidden="true" />
-                    </Button>
-                  {/snippet}
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Content
-                  class="w-40"
-                  preventScroll={false}
-                  onInteractOutside={() => (menuDismissedOutside = true)}
-                  onCloseAutoFocus={(event) => void handleMenuClose(event)}
-                >
-                  <DropdownMenu.Group>
-                    <DropdownMenu.Item
-                      class="min-h-11 md:min-h-0 pointer-coarse:min-h-11"
-                      onclick={(event) => {
-                        if (busy || !isPlainLinkClick(event)) return;
-                        event.preventDefault();
-                        rememberSelection();
-                        onFocusEdit?.();
-                      }}
-                    >
-                      {#snippet child({ props })}
-                        <a {...props} href={newMemoPath}>
-                          <Maximize aria-hidden="true" />
-                          {$t('Edit full screen')}
-                        </a>
-                      {/snippet}
-                    </DropdownMenu.Item>
-                  </DropdownMenu.Group>
-                </DropdownMenu.Content>
-              </DropdownMenu.Root>
+              <Button
+                aria-label={$t('Edit full screen')}
+                disabled={busy}
+                href={busy ? undefined : newMemoPath}
+                onclick={(event) => {
+                  if (busy) {
+                    event.preventDefault();
+                    return;
+                  }
+                  if (!isPlainLinkClick(event)) return;
+                  event.preventDefault();
+                  rememberSelection();
+                  onFocusEdit?.();
+                }}
+                size="icon-sm"
+                title={$t('Edit full screen')}
+                variant="ghost"
+              >
+                <Maximize aria-hidden="true" />
+              </Button>
             {/if}
-            <InputGroup.Button
-              class="composer-submit ml-auto"
-              disabled={busy || !content.trim()}
-              onclick={() => void submit()}
-              size="sm"
-              variant="default"
-            >
-              {#if busy}<Spinner data-icon="inline-start" />{/if}
-              {busy ? $t('Saving…') : $t('Save')}
-            </InputGroup.Button>
+            <div class="ml-auto flex items-center gap-1.5">
+              <Kbd.Root aria-hidden="true" class="hidden h-7 rounded-md px-1.5 text-xs sm:inline-flex"
+                >⌘↵</Kbd.Root
+              >
+              <InputGroup.Button
+                class="composer-submit"
+                disabled={busy || !content.trim()}
+                onclick={() => void submit()}
+                size="sm"
+                variant="default"
+              >
+                {#if busy}<Spinner data-icon="inline-start" />{/if}
+                {busy ? $t('Saving…') : $t('Save')}
+              </InputGroup.Button>
+            </div>
           </div>
         </div>
       </InputGroup.Addon>

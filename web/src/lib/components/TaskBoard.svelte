@@ -383,25 +383,25 @@
   }
   .task-list {
     display: grid;
-    gap: 4px;
+    gap: 2px;
   }
   .completed-section {
-    margin-top: 32px;
+    margin-top: 20px;
   }
   .completed-section h2 {
-    margin: 0 0 8px;
+    margin: 0 0 6px;
   }
   .completed-toggle {
     display: flex;
     align-items: center;
-    gap: 12px;
-    min-height: 44px;
-    padding: 4px 12px;
+    gap: 8px;
+    min-height: 32px;
+    padding: 4px 8px;
     border: 0;
     border-radius: var(--radius-md);
     background: transparent;
     color: var(--foreground);
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 550;
     cursor: pointer;
   }

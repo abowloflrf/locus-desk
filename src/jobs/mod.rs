@@ -314,10 +314,24 @@ async fn complete_claimed_job(
     let text_byte_len = i64::try_from(document.plain_text.len()).map_err(|_| {
         AppError::Internal("Library reader text length cannot be represented".to_owned())
     })?;
-    let requires_review = current.is_some_and(|(_, _, saved_len)| {
+    let shrunk_significantly = current.is_some_and(|(_, _, saved_len)| {
         saved_len >= SHRINK_REVIEW_MINIMUM_SAVED_BYTES
             && text_byte_len.saturating_mul(100) < saved_len.saturating_mul(SHRINK_REVIEW_PERCENT)
     });
+    let quality_degraded = current.is_some_and(|(_, _, saved_len)| {
+        saved_len >= SHRINK_REVIEW_MINIMUM_SAVED_BYTES
+            && (document.quality.block_wall_detected
+                || !document.quality.is_article
+                || document.quality.link_density_pct >= 65)
+    });
+    let requires_review = shrunk_significantly || quality_degraded;
+    let review_message = if document.quality.block_wall_detected {
+        "The refreshed page appears to be blocked by a login wall, paywall, or verification check. Review it before replacing the saved content."
+    } else if shrunk_significantly {
+        "The refreshed article is much shorter than the saved version. Review it before replacing the saved content."
+    } else {
+        "The refreshed page does not look like a full article. Review it before replacing the saved content."
+    };
     let version_status = if requires_review {
         "CANDIDATE"
     } else {
@@ -370,10 +384,11 @@ async fn complete_claimed_job(
             UPDATE library_items
             SET processing_status = 'READY', last_error = NULL,
                 refresh_status = 'REVIEW',
-                refresh_error = 'The refreshed article is much shorter than the saved version. Review it before replacing the saved content.'
+                refresh_error = ?
             WHERE object_id = ? AND workspace_id = ?
             "#,
         )
+        .bind(review_message)
         .bind(job.object_id)
         .bind(job.workspace_id)
         .execute(&mut *transaction)
@@ -791,7 +806,7 @@ mod tests {
     };
     use crate::{
         config::Config,
-        content::{ContentError, ExtractedDocument, PageFetcher},
+        content::{ContentError, ExtractedDocument, ExtractionQuality, PageFetcher},
         library::{
             self, CreateLibraryItemRequest, LibraryProcessingStatus, LibraryRefreshStatus,
             ListLibraryItemsOptions,
@@ -871,6 +886,7 @@ mod tests {
             safe_html,
             plain_text: "Fetched title A reader-only searchable phrase.".to_owned(),
             source_html: b"<html><body><article>source</article></body></html>".to_vec(),
+            quality: ExtractionQuality::default(),
         }
     }
 
@@ -888,6 +904,7 @@ mod tests {
             safe_html,
             plain_text,
             source_html: format!("<html><body>{marker}</body></html>").into_bytes(),
+            quality: ExtractionQuality::default(),
         }
     }
 
@@ -1175,6 +1192,64 @@ mod tests {
             .await
             .unwrap(),
             1
+        );
+    }
+
+    #[tokio::test]
+    async fn quality_degraded_refresh_waits_for_confirmation_even_without_length_shrink() {
+        let (_directory, state, workspace_id, user_id) = fixture().await;
+        let uid = create_item(&state, workspace_id, user_id).await;
+        let initial = claim_next(state.pool(), "worker-a", 2_000)
+            .await
+            .unwrap()
+            .unwrap();
+        complete_claimed_job(
+            state.pool(),
+            &initial,
+            "worker-a",
+            long_document("saved-article-paragraph-", 60),
+            2_001,
+        )
+        .await
+        .unwrap();
+
+        library::retry_fetch(state.pool(), workspace_id, &uid, 3_000)
+            .await
+            .unwrap();
+        let refresh = claim_next(state.pool(), "worker-a", 3_001)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut degraded = long_document("verify-human-wall-entry-", 60);
+        degraded.quality = ExtractionQuality {
+            is_article: false,
+            confidence: 18,
+            link_density_pct: 75,
+            paragraph_count: 0,
+            block_wall_detected: true,
+        };
+        complete_claimed_job(state.pool(), &refresh, "worker-a", degraded, 3_002)
+            .await
+            .unwrap();
+
+        let review = library::get(state.pool(), workspace_id, &uid)
+            .await
+            .unwrap();
+        assert_eq!(review.refresh_status, LibraryRefreshStatus::Review);
+        assert_eq!(review.content_version, 1);
+        assert_eq!(review.candidate_content_version, Some(2));
+        assert!(
+            review
+                .refresh_error
+                .as_deref()
+                .is_some_and(|message| message.contains("paywall"))
+        );
+        assert!(
+            library::get_content(state.pool(), workspace_id, &uid)
+                .await
+                .unwrap()
+                .plain_text
+                .contains("saved-article-paragraph-")
         );
     }
 

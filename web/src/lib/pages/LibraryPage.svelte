@@ -2,6 +2,7 @@
   import { getLocale } from '$lib/locale';
 
   import Archive from '@lucide/svelte/icons/archive';
+  import BookOpen from '@lucide/svelte/icons/book-open';
   import BookOpenCheck from '@lucide/svelte/icons/book-open-check';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import ListFilter from '@lucide/svelte/icons/list-filter';
@@ -33,6 +34,7 @@
   import LibraryReader from '../components/LibraryReader.svelte';
   import ListContinuation from '../components/ListContinuation.svelte';
   import StatusMessage from '../components/StatusMessage.svelte';
+  import { Badge } from '../components/ui/badge';
   import { Button } from '../components/ui/button';
   import * as DropdownMenu from '../components/ui/dropdown-menu';
   import * as Popover from '../components/ui/popover';
@@ -61,9 +63,13 @@
   let {
     onImmersiveChange = () => {},
     session,
+    focusItemUid = null,
+    onFocusItemHandled,
   }: {
     onImmersiveChange?: (open: boolean) => void;
     session: SessionInfo;
+    focusItemUid?: string | null;
+    onFocusItemHandled?: () => void;
   } = $props();
 
   let items = $state<LibraryItem[]>([]);
@@ -77,6 +83,11 @@
   let draftStatus = $state<LibraryItemStatus>('ACTIVE');
   let filterLabel = $derived(
     [status === 'ARCHIVED' ? $t('Archived') : '', tag ? `#${tag}` : ''].filter(Boolean).join(' · '),
+  );
+  let unreadCount = $derived(items.filter((entry) => !entry.readAt).length);
+  let starredCount = $derived(items.filter((entry) => entry.starred).length);
+  let availableTags = $derived(
+    [...new Set(items.flatMap((entry) => entry.tags))].sort().slice(0, 12),
   );
   let page = $state(0);
   let total = $state(0);
@@ -147,6 +158,24 @@
       stopPolling();
       if (searchTimer) clearTimeout(searchTimer);
     };
+  });
+
+  $effect(() => {
+    const targetUid = focusItemUid;
+    if (!targetUid) return;
+    onFocusItemHandled?.();
+    const existing = items.find((entry) => entry.uid === targetUid);
+    if (existing) {
+      void openDetail(existing);
+      return;
+    }
+    void getLibraryItem(targetUid)
+      .then((found) => {
+        if (!disposed) void openDetail(found);
+      })
+      .catch(() => {
+        // Ignore stale or missing focus target.
+      });
   });
 
   async function loadItems(load: ListLoad, lastPage = Math.max(1, page)): Promise<boolean> {
@@ -858,6 +887,31 @@
                     placeholder={$t('Any tag')}
                     autocomplete="off"
                   />
+                  {#if availableTags.length > 0}
+                    <div class="mt-2 grid gap-1.5">
+                      <p class="text-[11px] font-medium text-muted-foreground">
+                        {$t('Suggested tags')}
+                      </p>
+                      <div class="flex flex-wrap gap-1.5">
+                        {#each availableTags as suggestedTag (suggestedTag)}
+                          {@const normalizedDraft = draftTag
+                            .trim()
+                            .replace(/^#/, '')
+                            .toLocaleLowerCase()}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={normalizedDraft === suggestedTag ? 'secondary' : 'outline'}
+                            class="h-6 rounded-full px-2 font-mono text-[11px] font-normal"
+                            onclick={() =>
+                              (draftTag = normalizedDraft === suggestedTag ? '' : suggestedTag)}
+                          >
+                            #{suggestedTag}
+                          </Button>
+                        {/each}
+                      </div>
+                    </div>
+                  {/if}
                 </Field.Field>
                 <Field.Field orientation="horizontal" class="justify-end">
                   <Button onclick={clearFilters} size="sm" variant="ghost">{$t('Reset')}</Button>
@@ -932,6 +986,7 @@
                 class="list-action-row"
                 data-actions-open={actionMenuUid === item.uid}
                 class:busy={busyUids.has(item.uid)}
+                class:read={Boolean(item.readAt)}
                 class:selected={selectedUid === item.uid}
                 data-focus-uid={item.uid}
               >
@@ -956,6 +1011,12 @@
                   <span class="item-copy">
                     <span class="item-title">{displayTitle(item)}</span>
                     <span class="item-meta">
+                      {#if item.starred}
+                        <span class="item-star-wrap">
+                          <Star aria-hidden="true" class="item-star" />
+                          <span class="sr-only">{$t('Starred')}</span>
+                        </span>
+                      {/if}
                       <span class="item-source"
                         >{item.siteName || hostname(item) || item.originalUrl}</span
                       >
@@ -977,6 +1038,16 @@
                         </span>
                       {/if}
                     </span>
+                    {#if item.tags.length > 0}
+                      <span class="item-tags">
+                        {#each item.tags.slice(0, 2) as itemTag (itemTag)}
+                          <Badge variant="tag" class="item-tag">#{itemTag}</Badge>
+                        {/each}
+                        {#if item.tags.length > 2}
+                          <span class="item-tag-more">+{item.tags.length - 2}</span>
+                        {/if}
+                      </span>
+                    {/if}
                   </span>
                   {#if !item.readAt}
                     <span class="unread-mark" title={$t('Unread')}>
@@ -1079,7 +1150,28 @@
         />
       {/key}
     {:else}
-      <div aria-hidden="true" class="empty-preview"></div>
+      <div class="empty-preview">
+        <Empty.Root>
+          <Empty.Header>
+            <Empty.Media variant="icon">
+              <BookOpen />
+            </Empty.Media>
+            <Empty.Title>{$t('Select an article to read')}</Empty.Title>
+            <Empty.Description>
+              {$t('Choose an item from your list or save a new link.')}
+            </Empty.Description>
+          </Empty.Header>
+          {#if items.length > 0}
+            <Empty.Content>
+              <p class="empty-preview-counts">
+                <span>{$t('{count} unread', { count: unreadCount })}</span>
+                <span aria-hidden="true">·</span>
+                <span>{$t('{count} starred', { count: starredCount })}</span>
+              </p>
+            </Empty.Content>
+          {/if}
+        </Empty.Root>
+      </div>
     {/if}
   </aside>
 </div>
@@ -1110,7 +1202,8 @@
 
   .library-primary {
     min-width: 0;
-    padding: 20px 16px 32px 24px;
+    padding: 16px 12px 24px 18px;
+    background: var(--background);
     border-right: 1px solid var(--border);
   }
 
@@ -1221,7 +1314,7 @@
     border-radius: 4px;
     font-family: var(--font-mono);
     font-size: 9px;
-    font-weight: 650;
+    font-weight: 600;
   }
 
   .item-favicon img {
@@ -1255,10 +1348,16 @@
     -webkit-box-orient: vertical;
     overflow-wrap: anywhere;
     min-width: 0;
+    color: var(--foreground);
     font-size: 13px;
-    font-weight: 640;
+    font-weight: 600;
     line-height: 1.35;
     letter-spacing: -0.01em;
+  }
+
+  .library-list li.read .item-title {
+    color: var(--muted-foreground);
+    font-weight: 500;
   }
 
   .item-source {
@@ -1276,8 +1375,48 @@
     white-space: nowrap;
   }
 
+  .item-star-wrap {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    color: var(--warning);
+  }
+
+  .item-star-wrap :global(.item-star) {
+    width: 12px;
+    height: 12px;
+    fill: currentColor;
+  }
+
+  .item-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+    margin-top: 2px;
+  }
+
+  .item-tags :global(.item-tag) {
+    height: 18px;
+    padding: 0 5px;
+    color: var(--muted-foreground);
+    background: var(--muted);
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1;
+  }
+
+  .item-tag-more {
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1;
+  }
+
   .processing-state {
-    font-weight: 620;
+    font-weight: 500;
   }
 
   .processing-state.failed {
@@ -1305,11 +1444,25 @@
     height: 100dvh;
     max-height: 100dvh;
     overflow: auto;
+    background: var(--card);
     scrollbar-width: thin;
   }
 
   .empty-preview {
+    display: grid;
     min-height: 100%;
+    place-items: center;
+    padding: 32px;
+  }
+
+  .empty-preview-counts {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin: 0;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 12px;
   }
 
   @media (max-width: 1199px) {
@@ -1337,20 +1490,13 @@
       min-height: 28px;
     }
 
-    .library-filters :global([data-slot='toggle-group-item'])::before {
-      content: '';
-      position: absolute;
-      inset: -8px 0;
-    }
-
     .library-page {
       width: 100%;
-      padding: 16px 16px 24px;
+      padding: 12px 14px 20px;
     }
 
     .item-select {
-      min-height: 44px;
-      padding-block: 12px;
+      padding-block: 8px;
     }
 
     .item-actions {

@@ -2,15 +2,13 @@
   import { tv, type VariantProps } from 'tailwind-variants';
 
   const inputGroupButtonVariants = tv({
-    base: 'gap-2 text-sm flex items-center shadow-none',
+    base: 'gap-1.5 text-[13px] flex items-center shadow-none',
     variants: {
       size: {
-        xs: "relative h-6 gap-1 rounded-[calc(var(--radius)-5px)] px-1.5 [&>svg:not([class*='size-'])]:size-3.5 pointer-coarse:min-h-7 pointer-coarse:before:absolute pointer-coarse:before:-inset-y-2 pointer-coarse:before:inset-x-0",
-        sm: 'relative h-8 gap-1 px-2.5 pointer-coarse:min-h-8 pointer-coarse:before:absolute pointer-coarse:before:-inset-y-1.5 pointer-coarse:before:inset-x-0',
-        'icon-xs':
-          'relative size-6 rounded-[calc(var(--radius)-5px)] p-0 has-[>svg]:p-0 pointer-coarse:size-7 pointer-coarse:min-h-7 pointer-coarse:before:absolute pointer-coarse:before:-inset-2',
-        'icon-sm':
-          'relative size-8 p-0 has-[>svg]:p-0 pointer-coarse:size-8 pointer-coarse:min-h-8 pointer-coarse:before:absolute pointer-coarse:before:-inset-1.5',
+        xs: "relative h-6 gap-1 rounded-[5px] px-1.5 text-xs [&>svg:not([class*='size-'])]:size-3.5",
+        sm: 'relative h-7 gap-1 rounded-md px-2 text-[12.5px]',
+        'icon-xs': 'relative size-6 rounded-[5px] p-0 has-[>svg]:p-0',
+        'icon-sm': 'relative size-7 rounded-md p-0 has-[>svg]:p-0',
       },
     },
     defaultVariants: {

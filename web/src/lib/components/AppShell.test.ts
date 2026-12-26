@@ -49,7 +49,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe('AppShell modal boundaries', () => {
+describe('AppShell modal boundaries and responsive navigation', () => {
   it('makes sidebar navigation inert while an immersive reader is open', async () => {
     const target = document.createElement('div');
     document.body.append(target);
@@ -75,10 +75,10 @@ describe('AppShell modal boundaries', () => {
     }
   });
 
-  it('provides mobile navigation to Memos, Library, Tasks, Archive, and Settings', async () => {
+  it('provides unified navigation to Memos, Tasks, Library, Archive, and Settings on mobile', async () => {
     const target = document.createElement('div');
     document.body.append(target);
-    const children = createRawSnippet(() => ({ render: () => '<h1>Notes</h1>' }));
+    const children = createRawSnippet(() => ({ render: () => '<h1>Memos</h1>' }));
     const component = mount(AppShell, {
       props: {
         children,
@@ -101,12 +101,13 @@ describe('AppShell modal boundaries', () => {
         '/settings',
         '/tasks',
       ]);
+      expect(target.querySelector('.todo-trigger')).toBeNull();
     } finally {
       await unmount(component);
     }
   });
 
-  it('isolates the notice while the compact Todo sheet is open', async () => {
+  it('isolates the notice while the tablet Todo drawer is open', async () => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn(
@@ -121,11 +122,11 @@ describe('AppShell modal boundaries', () => {
     );
     const target = document.createElement('div');
     document.body.append(target);
-    const children = createRawSnippet(() => ({ render: () => '<h1>Notes</h1>' }));
+    const children = createRawSnippet(() => ({ render: () => '<h1>Memos</h1>' }));
     const component = mount(AppShell, {
       props: {
         children,
-        current: 'home',
+        current: 'notes',
         notice: 'Refresh failed.',
         onDismissNotice: vi.fn(),
         onLogout: vi.fn(),
@@ -155,33 +156,6 @@ describe('AppShell modal boundaries', () => {
       );
       expect(notice?.hasAttribute('inert')).toBe(false);
       expect(notice?.hidden).toBe(false);
-    } finally {
-      await unmount(component);
-    }
-  });
-
-  it('redirects the mobile Workspace route to Memos', async () => {
-    const target = document.createElement('div');
-    document.body.append(target);
-    const children = createRawSnippet(() => ({ render: () => '<h1>Workspace</h1>' }));
-    const onNavigate = vi.fn();
-    const component = mount(AppShell, {
-      props: {
-        children,
-        current: 'home',
-        onDismissNotice: vi.fn(),
-        onLogout: vi.fn(),
-        onNavigate,
-        session,
-      },
-      target,
-    });
-
-    try {
-      await vi.waitFor(() => expect(onNavigate).toHaveBeenCalledWith('notes', true));
-      expect(target.querySelector('.nav-item[title="Workspace"]')).toBeNull();
-      expect(target.querySelector('.todo-trigger')).toBeNull();
-      expect(document.body.querySelector('[data-slot="sheet-content"]')).toBeNull();
     } finally {
       await unmount(component);
     }
@@ -235,7 +209,7 @@ describe('AppShell modal boundaries', () => {
     }
   });
 
-  it('switches between the three desktop Workspace layouts without unmounting either surface', async () => {
+  it('renders unified desktop navigation and a toggleable Todo context rail on Memos', async () => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn(
@@ -250,82 +224,85 @@ describe('AppShell modal boundaries', () => {
     );
     const target = document.createElement('div');
     document.body.append(target);
-    const children = createRawSnippet(() => ({ render: () => '<h1>Notes</h1>' }));
+    const children = createRawSnippet(() => ({ render: () => '<h1>Memos</h1>' }));
+    const onToggleTodoRail = vi.fn();
+    const onNavigate = vi.fn();
     const component = mount(AppShell, {
       props: {
         children,
-        current: 'home',
+        current: 'notes',
         onDismissNotice: vi.fn(),
         onLogout: vi.fn(),
-        onNavigate: vi.fn(),
+        onNavigate,
+        onToggleTodoRail,
         session,
+        todoRailOpen: true,
       },
       target,
     });
 
     try {
-      await vi.waitFor(() =>
-        expect(target.querySelector('.workspace-stage')?.classList.contains('layout-split')).toBe(
-          true,
-        ),
-      );
+      await tick();
       expect(target.querySelectorAll('.sidebar .nav-item[aria-current="page"]')).toHaveLength(1);
-      expect(target.querySelector('.sidebar .nav-item[title="Workspace"]')).not.toBeNull();
+      expect(target.querySelector('.sidebar .nav-item[title="Workspace"]')).toBeNull();
       expect(target.querySelector('.sidebar .nav-item[title="Memos"]')).not.toBeNull();
-      expect(target.querySelector('.sidebar .nav-item[title="Library"]')).not.toBeNull();
       expect(target.querySelector('.sidebar .nav-item[title="Tasks"]')).not.toBeNull();
+      expect(target.querySelector('.sidebar .nav-item[title="Library"]')).not.toBeNull();
       expect(target.querySelector('.sidebar .nav-item[title="Archive"]')).not.toBeNull();
-      expect(target.querySelector('[aria-label="Workspace view"]')).toBeNull();
-      const notes = target.querySelector<HTMLElement>('.workspace-column')!;
-      const todo = target.querySelector<HTMLElement>('.todo-rail')!;
-      const switcher = target.querySelector<HTMLElement>('[aria-label="Workspace layout"]')!;
-      const notesOnly = switcher.querySelector<HTMLButtonElement>(
-        '[aria-label="Show Memos only"]',
-      )!;
-      const split = switcher.querySelector<HTMLButtonElement>(
-        '[aria-label="Show Memos and Todo"]',
-      )!;
-      const todoOnly = switcher.querySelector<HTMLButtonElement>('[aria-label="Show Todo only"]')!;
 
-      expect(switcher.closest('header')).not.toBeNull();
-      expect(split.getAttribute('data-state')).toBe('on');
-      expect(inertState(notes)).toBe(false);
-      expect(inertState(todo)).toBe(false);
+      const stage = target.querySelector('.workspace-stage')!;
+      const todoRail = target.querySelector<HTMLElement>('#todo-panel')!;
+      expect(stage.classList.contains('has-todo-rail')).toBe(true);
+      expect(stage.classList.contains('todo-rail-open')).toBe(true);
+      expect(inertState(todoRail)).toBe(false);
 
-      notesOnly.click();
+      target.querySelector<HTMLButtonElement>('[aria-label="Hide Todo panel"]')?.click();
+      expect(onToggleTodoRail).toHaveBeenCalledOnce();
+
+      target.querySelector<HTMLAnchorElement>('[aria-label="Open all tasks"]')?.click();
+      expect(onNavigate).toHaveBeenCalledWith('tasks');
+    } finally {
+      await unmount(component);
+    }
+  });
+
+  it('marks the desktop Todo context rail inert when collapsed', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(
+        (query: string) =>
+          ({
+            addEventListener: vi.fn(),
+            matches: false,
+            media: query,
+            removeEventListener: vi.fn(),
+          }) as unknown as MediaQueryList,
+      ),
+    );
+    const target = document.createElement('div');
+    document.body.append(target);
+    const children = createRawSnippet(() => ({ render: () => '<h1>Memos</h1>' }));
+    const component = mount(AppShell, {
+      props: {
+        children,
+        current: 'notes',
+        onDismissNotice: vi.fn(),
+        onLogout: vi.fn(),
+        onNavigate: vi.fn(),
+        session,
+        todoRailOpen: false,
+      },
+      target,
+    });
+
+    try {
       await tick();
-      expect(target.querySelector('.workspace-stage')?.classList.contains('layout-notes')).toBe(
-        true,
-      );
-      expect(notesOnly.getAttribute('data-state')).toBe('on');
-      expect(inertState(notes)).toBe(false);
-      expect(inertState(todo)).toBe(true);
-      expect(target.querySelector('.skip-link')?.getAttribute('href')).toBe('#main-content');
-
-      todoOnly.click();
-      await tick();
-      expect(target.querySelector('.workspace-stage')?.classList.contains('layout-todo')).toBe(
-        true,
-      );
-      expect(todoOnly.getAttribute('data-state')).toBe('on');
-      expect(inertState(notes)).toBe(true);
-      expect(inertState(todo)).toBe(false);
-      expect(target.querySelector('.skip-link')?.getAttribute('href')).toBe('#todo-panel');
-
-      todoOnly.click();
-      await tick();
-      expect(todoOnly.getAttribute('data-state')).toBe('on');
-      expect(inertState(notes)).toBe(true);
-
-      split.click();
-      await tick();
-      expect(target.querySelector('.workspace-stage')?.classList.contains('layout-split')).toBe(
-        true,
-      );
-      expect(inertState(notes)).toBe(false);
-      expect(inertState(todo)).toBe(false);
-      expect(target.querySelector('.workspace-column')).toBe(notes);
-      expect(target.querySelector('.todo-rail')).toBe(todo);
+      const stage = target.querySelector('.workspace-stage')!;
+      const todoRail = target.querySelector<HTMLElement>('#todo-panel')!;
+      expect(stage.classList.contains('has-todo-rail')).toBe(true);
+      expect(stage.classList.contains('todo-rail-open')).toBe(false);
+      expect(inertState(todoRail)).toBe(true);
+      expect(todoRail.getAttribute('aria-hidden')).toBe('true');
     } finally {
       await unmount(component);
     }

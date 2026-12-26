@@ -12,14 +12,13 @@
   const { t } = getLocale();
 </script>
 
-<div class="mt-6 flex flex-wrap items-center gap-3">
-  <Button class="max-md:min-h-11" type="submit" disabled={busy || testing || !dirty}
+<div class="mt-4 flex flex-wrap items-center gap-2">
+  <Button type="submit" disabled={busy || testing || !dirty}
     >{#if busy}<Spinner data-icon="inline-start" />{/if}{busy
       ? $t('Saving…')
       : $t('Save settings')}</Button
   >
   <Button
-    class="max-md:min-h-11"
     type="button"
     variant="outline"
     disabled={busy || testing}
@@ -33,6 +32,6 @@
     >{dirty ? $t('Unsaved changes') : ''}</span
   >
 </div>
-<p class="mt-3 text-xs leading-5 text-muted-foreground">
+<p class="mt-2 text-xs leading-5 text-muted-foreground">
   {$t('Testing may use API credit and does not save changes.')}</p
 >

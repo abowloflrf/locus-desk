@@ -4,7 +4,6 @@
   import Archive from '@lucide/svelte/icons/archive';
   import BookOpen from '@lucide/svelte/icons/book-open';
   import FileText from '@lucide/svelte/icons/file-text';
-  import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
   import ListTodo from '@lucide/svelte/icons/list-todo';
   import LogOut from '@lucide/svelte/icons/log-out';
   import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
@@ -14,7 +13,7 @@
   import type { Component } from 'svelte';
 
   import type { SessionInfo } from '../api/types';
-  import { routeLabel, type ProtectedRoute } from '../routes';
+  import { pathForRoute, routeLabel, type ProtectedRoute } from '../routes';
   import { Button } from './ui/button';
   import * as Kbd from './ui/kbd';
 
@@ -48,17 +47,24 @@
 
   const roleLabel = { OWNER: 'owner', ADMIN: 'admin', MEMBER: 'member' } as const;
 
-  const primaryItems: Array<{
+  const coreItems: Array<{
     route: ProtectedRoute;
     icon: Component;
   }> = [
-    { icon: LayoutDashboard, route: 'home' },
     { icon: FileText, route: 'notes' },
     { icon: ListTodo, route: 'tasks' },
     { icon: BookOpen, route: 'library' },
-    { icon: Archive, route: 'archive' },
-    { icon: Settings, route: 'settings' },
   ];
+
+  const secondaryItems: Array<{
+    route: ProtectedRoute;
+    icon: Component;
+  }> = [{ icon: Archive, route: 'archive' }];
+
+  const mobileItems: Array<{
+    route: ProtectedRoute;
+    icon: Component;
+  }> = [...coreItems, ...secondaryItems, { icon: Settings, route: 'settings' }];
 
   function openRoute(event: MouseEvent, route: ProtectedRoute): void {
     event.preventDefault();
@@ -98,7 +104,7 @@
       class="brand"
       href="/"
       inert={collapsed && !compact ? true : undefined}
-      onclick={(event) => openRoute(event, 'home')}
+      onclick={(event) => openRoute(event, 'notes')}
     >
       <span class="brand-mark" aria-hidden="true">L</span>
       <span class="brand-name">Locus Desk</span>
@@ -106,10 +112,10 @@
   </div>
 
   <Button
-    aria-label={$t('Search memos')}
+    aria-label={$t('Search or jump to…')}
     class="sidebar-search w-full justify-start max-[1199px]:justify-center max-[767px]:hidden"
     onclick={focusSearch}
-    title={$t('Search memos')}
+    title={$t('Search or jump to…')}
     variant="ghost"
   >
     <Search aria-hidden="true" />
@@ -118,23 +124,61 @@
   </Button>
 
   <nav id="sidebar-navigation" class="primary-nav">
-    {#each primaryItems as item}
-      {#if mobile ? item.route !== 'home' : item.route !== 'settings'}
+    {#if mobile}
+      {#each mobileItems as item (item.route)}
         {@const NavIcon = item.icon}
         <a
           aria-current={current === item.route ? 'page' : undefined}
           aria-label={$t(routeLabel[item.route])}
           class:active={current === item.route}
           class="nav-item"
-          href={item.route === 'home' ? '/' : `/${item.route}`}
+          href={pathForRoute(item.route)}
           onclick={(event) => openRoute(event, item.route)}
           title={$t(routeLabel[item.route])}
         >
           <NavIcon aria-hidden="true" />
           <span aria-hidden="true">{$t(routeLabel[item.route])}</span>
         </a>
-      {/if}
-    {/each}
+      {/each}
+    {:else}
+      <div class="nav-group">
+        {#each coreItems as item (item.route)}
+          {@const NavIcon = item.icon}
+          <a
+            aria-current={current === item.route ? 'page' : undefined}
+            aria-label={$t(routeLabel[item.route])}
+            class:active={current === item.route}
+            class="nav-item"
+            href={pathForRoute(item.route)}
+            onclick={(event) => openRoute(event, item.route)}
+            title={$t(routeLabel[item.route])}
+          >
+            <NavIcon aria-hidden="true" />
+            <span aria-hidden="true">{$t(routeLabel[item.route])}</span>
+          </a>
+        {/each}
+      </div>
+
+      <div class="nav-divider" role="separator" aria-hidden="true"></div>
+
+      <div class="nav-group" aria-label={$t('Secondary navigation')}>
+        {#each secondaryItems as item (item.route)}
+          {@const NavIcon = item.icon}
+          <a
+            aria-current={current === item.route ? 'page' : undefined}
+            aria-label={$t(routeLabel[item.route])}
+            class:active={current === item.route}
+            class="nav-item"
+            href={pathForRoute(item.route)}
+            onclick={(event) => openRoute(event, item.route)}
+            title={$t(routeLabel[item.route])}
+          >
+            <NavIcon aria-hidden="true" />
+            <span aria-hidden="true">{$t(routeLabel[item.route])}</span>
+          </a>
+        {/each}
+      </div>
+    {/if}
   </nav>
 
   <div class="sidebar-footer">
@@ -189,12 +233,8 @@
     overflow-x: hidden;
     overflow-y: auto;
     background: var(--sidebar);
-    border-right: 0;
-    scrollbar-width: none;
-  }
-
-  .sidebar::-webkit-scrollbar {
-    display: none;
+    border-right: 1px solid var(--border);
+    scrollbar-width: thin;
   }
 
   .brand {
@@ -204,16 +244,16 @@
     align-items: center;
     padding: 0;
     font-size: 13px;
-    font-weight: 680;
+    font-weight: 600;
     letter-spacing: -0.02em;
     white-space: nowrap;
   }
 
   .sidebar-header {
     display: flex;
-    min-height: 40px;
+    min-height: 34px;
     align-items: center;
-    margin-bottom: 16px;
+    margin-bottom: 10px;
   }
 
   .brand-mark {
@@ -221,48 +261,61 @@
     width: 24px;
     height: 24px;
     flex: none;
-    color: var(--card);
+    color: var(--primary-foreground);
     background: var(--primary);
-    border-radius: 8px;
-    font-weight: 700;
+    border-radius: var(--radius-md);
+    font-size: 12px;
+    font-weight: 600;
     place-items: center;
   }
 
   .primary-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .nav-group {
     display: grid;
-    gap: 4px;
+    gap: 2px;
+  }
+
+  .nav-divider {
+    height: 1px;
+    margin: 4px 6px;
+    background: var(--border);
   }
 
   .nav-item {
     position: relative;
     display: flex;
     width: 100%;
-    min-height: 36px;
+    min-height: 30px;
     gap: 8px;
     align-items: center;
-    padding: 8px;
-    line-height: 20px;
+    padding: 5px 8px;
+    line-height: 18px;
     color: var(--muted-foreground);
     background: transparent;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     font-size: 13px;
+    font-weight: 500;
     text-align: left;
     transition:
       color 150ms ease,
       background-color 150ms ease;
   }
 
-  .nav-item:hover,
-  .nav-item.active {
+  .nav-item:hover {
     color: var(--foreground);
     background: var(--muted);
   }
 
   .nav-item.active {
-    color: var(--primary);
+    color: var(--foreground);
     background: var(--accent);
-    font-weight: 620;
+    font-weight: 600;
   }
 
   .nav-item :global(svg) {
@@ -273,24 +326,25 @@
   }
 
   .sidebar :global(.sidebar-search) {
-    height: 36px;
-    min-height: 36px;
+    height: 30px;
+    min-height: 30px;
     gap: 8px;
-    padding: 8px;
-    margin-bottom: 12px;
+    padding: 5px 8px;
+    margin-bottom: 10px;
     color: var(--muted-foreground);
-    background: var(--muted);
-    border-color: transparent;
+    background: var(--card);
+    border: 1px solid var(--border);
     font-size: 13px;
     font-weight: 400;
     transition:
       background-color 150ms ease,
+      border-color 150ms ease,
       color 150ms ease;
   }
 
   .sidebar :global(.sidebar-search:hover) {
     color: var(--foreground);
-    background: var(--accent);
+    border-color: var(--input);
   }
 
   .sidebar :global(.sidebar-search svg) {
@@ -301,8 +355,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 16px 0 0;
+    padding: 12px 0 0;
     margin-top: auto;
+    border-top: 1px solid var(--border);
   }
 
   .sidebar-user {
@@ -327,7 +382,7 @@
   .sidebar-user strong {
     overflow: hidden;
     font-size: 12px;
-    font-weight: 620;
+    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -346,25 +401,22 @@
     width: 24px;
     height: 24px;
     flex: none;
-    color: var(--primary);
+    color: var(--foreground);
     background: var(--accent);
     border-radius: 50%;
-    font-size: 12px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 600;
     place-items: center;
   }
 
   @media (min-width: 1200px) {
     .sidebar-header {
-      display: grid;
-      grid-template-columns: var(--sidebar-icon-column) minmax(0, 1fr);
-    }
-
-    .sidebar-header {
       position: sticky;
       top: 0;
       z-index: 1;
-      min-height: 44px;
+      display: grid;
+      min-height: 40px;
+      grid-template-columns: var(--sidebar-icon-column) minmax(0, 1fr);
       background: var(--sidebar);
     }
 
@@ -375,7 +427,7 @@
     .sidebar-header .brand,
     .sidebar-user {
       min-width: 0;
-      padding-inline-start: 8px;
+      padding-inline-start: 6px;
     }
 
     .nav-item,
@@ -439,7 +491,7 @@
     }
 
     .sidebar-header {
-      margin-bottom: 16px;
+      margin-bottom: 14px;
       justify-content: center;
     }
 
@@ -467,13 +519,6 @@
     }
   }
 
-  @media (pointer: coarse) and (min-width: 768px) {
-    .nav-item,
-    .sidebar :global(.sidebar-search) {
-      min-height: 44px;
-    }
-  }
-
   @media (max-width: 767px) {
     .sidebar {
       position: fixed;
@@ -493,6 +538,7 @@
         calc(12px + env(safe-area-inset-left));
       overflow: visible;
       background: var(--sidebar);
+      border-right: 0;
       border-top: 1px solid var(--border);
     }
 
@@ -504,6 +550,7 @@
     .primary-nav {
       position: relative;
       z-index: 2;
+      display: grid;
       width: min(100%, 440px);
       height: var(--mobile-navigation-content-height, 56px);
       grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -527,7 +574,7 @@
       border: 0;
       border-radius: 8px;
       font-size: 11px;
-      font-weight: 520;
+      font-weight: 500;
       line-height: 1;
       transition:
         color 180ms ease,
@@ -555,8 +602,8 @@
     .primary-nav .nav-item.active,
     .primary-nav .nav-item.active:hover {
       color: var(--foreground);
-      background: var(--muted);
-      font-weight: 620;
+      background: var(--accent);
+      font-weight: 600;
     }
 
     .primary-nav .nav-item:active {

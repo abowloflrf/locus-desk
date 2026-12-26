@@ -1,8 +1,8 @@
 import type { MessageKey } from './messages';
 
-export type ProtectedRoute = 'home' | 'notes' | 'library' | 'tasks' | 'archive' | 'settings';
+export type ProtectedRoute = 'notes' | 'tasks' | 'library' | 'archive' | 'settings';
 export type AppRoute = ProtectedRoute | 'login' | 'memo' | 'memo-editor';
-export type MemoListRoute = 'home' | 'notes' | 'archive';
+export type MemoListRoute = 'notes' | 'archive';
 export type StaticRoute = ProtectedRoute | 'login';
 export type OpenMemo = (uid: string | undefined, mode?: 'view' | 'edit' | 'expand') => void;
 export const newMemoPath = '/notes/new';
@@ -28,7 +28,7 @@ export function pathForMemoEditor(uid?: string): string {
 }
 
 export function isMemoListRoute(route: unknown): route is MemoListRoute {
-  return route === 'home' || route === 'notes' || route === 'archive';
+  return route === 'notes' || route === 'archive';
 }
 
 export function isPlainLinkClick(event: MouseEvent): boolean {
@@ -43,7 +43,6 @@ export function isPlainLinkClick(event: MouseEvent): boolean {
 }
 
 export const routeLabel = {
-  home: 'Workspace',
   notes: 'Memos',
   library: 'Library',
   tasks: 'Tasks',
@@ -68,7 +67,7 @@ export function routeFromPath(pathname: string): AppRoute {
     return 'memo-editor';
   }
   if (memoUidFromPath(pathname)) return 'memo';
-  return 'home';
+  return 'notes';
 }
 
 export function pathForRoute(route: StaticRoute): string {
@@ -78,10 +77,10 @@ export function pathForRoute(route: StaticRoute): string {
   if (route === 'library') return '/library';
   if (route === 'tasks') return '/tasks';
   if (route === 'archive') return '/archive';
-  return '/';
+  return '/notes';
 }
 
 export function safeReturnPath(pathname: string): string {
   const route = routeFromPath(pathname);
-  return route === 'home' || route === 'login' ? '/' : pathname;
+  return route === 'login' ? '/' : pathname;
 }

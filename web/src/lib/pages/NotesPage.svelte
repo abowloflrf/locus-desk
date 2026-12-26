@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getLocale } from '$lib/locale';
 
-  import { onMount, tick, untrack } from 'svelte';
+  import { onMount, tick, untrack, type Snippet } from 'svelte';
 
   import { createNote, deleteNote, listNotes, listTags, updateNote } from '../api/notes';
   import type { Note, SessionInfo, UpdateNoteRequest } from '../api/types';
@@ -39,17 +39,27 @@
     listView,
     onOpenMemo,
     focusComposerOnOpen = false,
+    headerActions,
   }: {
     session: SessionInfo;
     listView?: MemoListView;
     onOpenMemo?: OpenMemo;
     focusComposerOnOpen?: boolean;
+    headerActions?: Snippet;
   } = $props();
 
+  const VISIBLE_TAG_LIMIT = 10;
   let notes = $state<Note[]>([]);
   let tags = $state<string[]>([]);
+  let tagsExpanded = $state(false);
   const drafts = provideMemoDrafts(() => session);
   let selectedTag = $state(untrack(() => listView?.tag ?? ''));
+  const hasHiddenTags = $derived(tags.length > VISIBLE_TAG_LIMIT);
+  const visibleTags = $derived.by(() => {
+    if (tagsExpanded || !hasHiddenTags) return tags;
+    const head = tags.slice(0, VISIBLE_TAG_LIMIT);
+    return selectedTag && !head.includes(selectedTag) ? [...head, selectedTag] : head;
+  });
   let resumeEditUid = $state(untrack(() => listView?.resumeEditUid));
   let page = $state(0);
   let total = $state(0);
@@ -368,7 +378,14 @@
 </script>
 
 <div bind:this={pageElement} class="page notes-page">
-  <h1 class="sr-only">{$t('Memos')}</h1>
+  <header class="page-header max-md:sr-only">
+    <h1>{$t('Memos')}</h1>
+    {#if headerActions}
+      <div class="page-header-actions">
+        {@render headerActions()}
+      </div>
+    {/if}
+  </header>
 
   <NoteComposer
     focusOnOpen={focusComposerOnOpen}
@@ -388,12 +405,25 @@
         type="single"
       >
         <ToggleGroup.Item value="">{$t('All')}</ToggleGroup.Item>
-        {#each tags as tag (tag)}
+        {#each visibleTags as tag (tag)}
           <ToggleGroup.Item class="min-w-0" value={tag} title={`#${tag}`}>
             <span class="truncate font-mono"><span class="mr-0.5">#</span>{tag}</span>
           </ToggleGroup.Item>
         {/each}
       </ToggleGroup.Root>
+      {#if hasHiddenTags}
+        <Button
+          aria-expanded={tagsExpanded}
+          class="tag-expand-toggle"
+          onclick={() => (tagsExpanded = !tagsExpanded)}
+          size="xs"
+          variant="ghost"
+        >
+          {tagsExpanded
+            ? $t('Show fewer tags')
+            : $t('Show all tags ({count})', { count: tags.length })}
+        </Button>
+      {/if}
     </div>
   {/if}
 
@@ -472,18 +502,24 @@
 />
 
 <style>
-  .notes-page {
-    padding-top: 32px;
-  }
-
   .tag-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
     margin-bottom: 4px;
     min-width: 0;
   }
 
   .tag-toolbar :global(.tag-filter) {
-    width: 100%;
+    width: auto;
+    max-width: 100%;
     flex-wrap: wrap;
+  }
+
+  .tag-toolbar :global(.tag-expand-toggle) {
+    color: var(--muted-foreground);
+    flex-shrink: 0;
   }
 
   .tag-toolbar :global([data-slot='toggle-group-item']) {
@@ -493,10 +529,6 @@
   }
 
   @media (max-width: 767px) {
-    .notes-page {
-      padding-top: 16px;
-    }
-
     .notes-page :global(#note-composer-input) {
       font-size: 14px;
       line-height: 22px;

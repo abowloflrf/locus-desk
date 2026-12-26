@@ -33,7 +33,6 @@
 <Field.Field data-invalid={Boolean(errors.baseUrl)}>
   <Field.Label for={urlId}>{$t('Base URL')}</Field.Label>
   <Input
-    class="max-md:min-h-11"
     id={urlId}
     type="url"
     bind:value={baseUrl}
@@ -50,7 +49,6 @@
 <Field.Field data-invalid={Boolean(errors.apiKey)}>
   <Field.Label for={keyId}>{$t('API key')}</Field.Label>
   <Input
-    class="max-md:min-h-11"
     id={keyId}
     type="password"
     bind:value={apiKey}

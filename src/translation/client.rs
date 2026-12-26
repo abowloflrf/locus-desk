@@ -144,7 +144,11 @@ impl Client {
         Ok(output)
     }
 
-    pub(crate) async fn list_models(&self, base_url: &str, api_key: &str) -> AppResult<Vec<String>> {
+    pub(crate) async fn list_models(
+        &self,
+        base_url: &str,
+        api_key: &str,
+    ) -> AppResult<Vec<String>> {
         let base_url = normalize_base_url(base_url)?;
         let http = self.http.as_ref().ok_or_else(|| {
             translation_failed("Unable to initialize the translation connection.")

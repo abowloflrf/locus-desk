@@ -1,19 +1,36 @@
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::LazyLock,
+};
 
 use ammonia::{Builder, UrlRelative};
-use chrono::{DateTime, NaiveDate, NaiveDateTime};
 use scraper::{ElementRef, Html, Selector};
 use url::Url;
 
-use super::{ContentError, MAX_READER_BYTES, MAX_SOURCE_BYTES};
+use super::{
+    ContentError, MAX_READER_BYTES, MAX_SOURCE_BYTES,
+    metadata::{collapse_whitespace, extract_metadata, has_userinfo},
+    scoring::{
+        ExtractionQuality, assess_extraction_quality, prune_boilerplate_blocks,
+        select_content_container,
+    },
+};
 use crate::hash::sha256_hex;
 
 const MAX_URL_BYTES: usize = 8_192;
 const MAX_TITLE_CHARACTERS: usize = 1_000;
 const MAX_AUTHOR_CHARACTERS: usize = 500;
 const MAX_EXCERPT_CHARACTERS: usize = 500;
-const MAX_CANDIDATES_PER_SELECTOR: usize = 8;
-const MAX_METADATA_TEXT_CANDIDATES_PER_SELECTOR: usize = 8;
+
+static SELECTOR_BODY: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("body").expect("valid body selector"));
+static SELECTOR_URL_ATTRS: LazyLock<Selector> = LazyLock::new(|| {
+    Selector::parse("[href], [cite], [src]").expect("valid URL attribute selector")
+});
+static SELECTOR_HEADINGS: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("h1, h2, h3, h4, h5, h6").expect("valid heading selector"));
+static SELECTOR_CODE: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("pre, code").expect("valid code selector"));
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtractedDocument {
@@ -27,6 +44,7 @@ pub struct ExtractedDocument {
     pub plain_text: String,
     pub source_html: Vec<u8>,
     pub content_hash: String,
+    pub quality: ExtractionQuality,
 }
 
 pub fn extract_document(
@@ -40,29 +58,35 @@ pub fn extract_document(
     let decoded = String::from_utf8_lossy(&source_html);
     let document = Html::parse_document(&decoded);
 
-    let (safe_html, plain_text) =
-        extract_reader_content(&document, &final_url)?.ok_or(ContentError::EmptyContent)?;
-    let title = extract_title(&document).map(|value| truncate_chars(&value, MAX_TITLE_CHARACTERS));
-    let author =
-        extract_author(&document).map(|value| truncate_chars(&value, MAX_AUTHOR_CHARACTERS));
-    let published_at = extract_published_at(&document, &final_url);
-    let excerpt = extract_description(&document)
-        .map(|value| truncate_chars(&value, MAX_EXCERPT_CHARACTERS))
-        .filter(|value| !value.is_empty())
-        .unwrap_or_default();
+    let selected_container = select_content_container(&document);
+
+    let (safe_html, plain_text, effective_container) =
+        extract_reader_content(&document, selected_container, &final_url)?
+            .ok_or(ContentError::EmptyContent)?;
+
+    let metadata = extract_metadata(&document, effective_container, &final_url);
+    let title = metadata
+        .title
+        .map(|value| truncate_chars(&value, MAX_TITLE_CHARACTERS));
+    let author = metadata
+        .author
+        .map(|value| truncate_chars(&value, MAX_AUTHOR_CHARACTERS));
+    let excerpt = truncate_chars(&metadata.excerpt, MAX_EXCERPT_CHARACTERS);
+    let quality = assess_extraction_quality(&document, &safe_html, &plain_text);
     let content_hash = sha256_hex(safe_html.as_bytes());
 
     Ok(ExtractedDocument {
         final_url: final_url.to_string(),
-        canonical_url: extract_canonical_url(&document, &final_url),
+        canonical_url: metadata.canonical_url,
         title,
         author,
-        published_at,
+        published_at: metadata.published_at,
         excerpt,
         safe_html,
         plain_text,
         source_html,
         content_hash,
+        quality,
     })
 }
 
@@ -84,59 +108,25 @@ fn parse_document_url(input: &str) -> Result<Url, ContentError> {
     Ok(url)
 }
 
-fn extract_reader_content(
-    document: &Html,
+fn extract_reader_content<'a>(
+    document: &'a Html,
+    selected: Option<ElementRef<'a>>,
     base_url: &Url,
-) -> Result<Option<(String, String)>, ContentError> {
-    let mut best: Option<(usize, ElementRef<'_>)> = None;
-    let mut seen = HashSet::new();
-    for (selector, weight) in [
-        ("article, [itemprop=\"articleBody\"]", 4_usize),
-        ("main, [role=\"main\"]", 3),
-        (
-            ".article-body, .article-content, .entry-content, .post-content, .story-content, #article-body, #article-content, #main-content, #content",
-            3,
-        ),
-        ("[class*=\"content\"], [id*=\"content\"]", 2),
-    ] {
-        let selector = Selector::parse(selector).expect("valid reader selector");
-        let mut candidate_count = 0;
-        for element in document.select(&selector) {
-            if !seen.insert(element.id()) {
-                continue;
-            }
-            candidate_count += 1;
-            if candidate_count > MAX_CANDIDATES_PER_SELECTOR {
-                break;
-            }
-            let text_bytes = element
-                .text()
-                .map(str::trim)
-                .map(str::len)
-                .fold(0_usize, usize::saturating_add);
-            if text_bytes == 0 {
-                continue;
-            }
-            let score = text_bytes.saturating_mul(weight);
-            if best
-                .as_ref()
-                .is_none_or(|(best_score, _)| score > *best_score)
-            {
-                best = Some((score, element));
-            }
-        }
-    }
-    if let Some((_, element)) = best
-        && let Some(candidate) = sanitize_candidate(element, base_url)?
+) -> Result<Option<(String, String, Option<ElementRef<'a>>)>, ContentError> {
+    if let Some(element) = selected
+        && let Some((safe_html, plain_text)) = sanitize_candidate(element, base_url)?
     {
-        return Ok(Some(candidate));
+        return Ok(Some((safe_html, plain_text, Some(element))));
     }
 
-    let selector = Selector::parse("body").expect("valid body selector");
-    let Some(element) = document.select(&selector).next() else {
+    let Some(body) = document.select(&SELECTOR_BODY).next() else {
         return Ok(None);
     };
-    sanitize_candidate(element, base_url)
+    if selected.is_some_and(|el| el.id() == body.id()) {
+        return Ok(None);
+    }
+    Ok(sanitize_candidate(body, base_url)?
+        .map(|(safe_html, plain_text)| (safe_html, plain_text, Some(body))))
 }
 
 fn sanitize_candidate(
@@ -172,9 +162,8 @@ fn relative_url_growth(
     base_url: &Url,
     max_growth: usize,
 ) -> Option<usize> {
-    let selector = Selector::parse("[href], [cite], [src]").expect("valid URL attribute selector");
     let values = element
-        .select(&selector)
+        .select(&SELECTOR_URL_ATTRS)
         .flat_map(|element| {
             [
                 element.attr("href"),
@@ -207,9 +196,11 @@ fn bounded_relative_url_growth<'a>(
 
 fn normalize_reader_markup(input: &str, base_url: &Url) -> String {
     let mut fragment = Html::parse_fragment(input);
-    let headings = Selector::parse("h1, h2, h3, h4, h5, h6").expect("valid heading selector");
+    // Prune boilerplate while class/id/role/hidden attributes are still intact before ammonia strips them.
+    prune_boilerplate_blocks(&mut fragment);
+
     let anchor_markers: Vec<_> = fragment
-        .select(&headings)
+        .select(&SELECTOR_HEADINGS)
         .filter(|heading| is_heading_anchor_marker(*heading, base_url))
         .map(|heading| heading.id())
         .collect();
@@ -220,9 +211,8 @@ fn normalize_reader_markup(input: &str, base_url: &Url) -> String {
             .expect("existing heading node")
             .detach();
     }
-    let selector = Selector::parse("pre, code").expect("valid code selector");
     let languages: Vec<_> = fragment
-        .select(&selector)
+        .select(&SELECTOR_CODE)
         .filter_map(|element| {
             let language = std::iter::once(element)
                 .chain(element.ancestors().take(3).filter_map(ElementRef::wrap))
@@ -454,261 +444,14 @@ fn html_to_plain_text(html: &str) -> String {
     collapse_whitespace(&fragment.root_element().text().collect::<Vec<_>>().join(" "))
 }
 
-fn extract_title(document: &Html) -> Option<String> {
-    first_attribute(
-        document,
-        &[
-            ("meta[property=\"og:title\"]", "content"),
-            ("meta[name=\"twitter:title\"]", "content"),
-        ],
-    )
-    .or_else(|| first_text(document, &["title", "h1"]))
-}
-
-fn extract_author(document: &Html) -> Option<String> {
-    first_attribute(
-        document,
-        &[
-            ("meta[name=\"author\"]", "content"),
-            ("meta[property=\"article:author\"]", "content"),
-            ("meta[itemprop=\"author\"]", "content"),
-        ],
-    )
-    .or_else(|| first_text(document, &["[itemprop=\"author\"]", "[rel=\"author\"]"]))
-}
-
-fn extract_description(document: &Html) -> Option<String> {
-    first_attribute(
-        document,
-        &[
-            ("meta[name=\"description\"]", "content"),
-            ("meta[property=\"og:description\"]", "content"),
-            ("meta[name=\"twitter:description\"]", "content"),
-        ],
-    )
-}
-
-fn extract_published_at(document: &Html, final_url: &Url) -> Option<i64> {
-    published_date_attribute(
-        document,
-        &[
-            (
-                "meta[property=\"article:published_time\"], meta[name=\"article:published_time\"]",
-                "content",
-            ),
-            ("meta[itemprop~=\"datePublished\"]", "content"),
-            ("time[itemprop~=\"datePublished\"]", "datetime"),
-        ],
-    )
-    .or_else(|| published_date_json_ld(document, final_url))
-    .or_else(|| published_date_attribute(document, &[("time[pubdate]", "datetime")]))
-}
-
-fn published_date_attribute(document: &Html, selectors: &[(&str, &str)]) -> Option<i64> {
-    selectors.iter().find_map(|(selector, attribute)| {
-        let selector = Selector::parse(selector).expect("valid publication date selector");
-        document
-            .select(&selector)
-            .take(MAX_METADATA_TEXT_CANDIDATES_PER_SELECTOR)
-            .filter_map(|element| element.attr(attribute))
-            .find_map(|value| parse_published_at(value.trim()))
-    })
-}
-
-fn published_date_json_ld(document: &Html, final_url: &Url) -> Option<i64> {
-    let mut page_urls = vec![final_url.clone()];
-    if let Some(canonical) =
-        extract_canonical_url(document, final_url).and_then(|value| Url::parse(&value).ok())
-    {
-        page_urls.push(canonical);
-    }
-    let selector =
-        Selector::parse("script[type=\"application/ld+json\"]").expect("valid JSON-LD selector");
-    let mut remaining = 128;
-    let mut fallback = None;
-    for script in document.select(&selector).take(8) {
-        let text = script.text().collect::<String>();
-        if text.len() > 256 * 1024 {
-            continue;
-        }
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-            continue;
-        };
-        if let Some((matched, date)) = json_ld_article_date(&value, &page_urls, 0, &mut remaining) {
-            if matched {
-                return Some(date);
-            }
-            fallback = fallback.or(Some(date));
-        }
-    }
-    fallback
-}
-
-fn json_ld_article_date(
-    value: &serde_json::Value,
-    page_urls: &[Url],
-    depth: usize,
-    remaining: &mut usize,
-) -> Option<(bool, i64)> {
-    if depth > 8 || *remaining == 0 {
-        return None;
-    }
-    *remaining -= 1;
-    let is_article_type = |value: &serde_json::Value| {
-        value.as_str().is_some_and(|name| {
-            matches!(
-                name.rsplit('/').next(),
-                Some(
-                    "Article" | "BlogPosting" | "NewsArticle" | "TechArticle" | "ScholarlyArticle"
-                )
-            )
-        })
-    };
-    let article = value.get("@type").is_some_and(|kind| {
-        is_article_type(kind)
-            || kind
-                .as_array()
-                .is_some_and(|kinds| kinds.iter().any(is_article_type))
-    });
-    let mut best = None;
-    if article
-        && let Some(date) = value
-            .get("datePublished")
-            .and_then(|date| date.as_str())
-            .and_then(parse_published_at)
-    {
-        let identity = value.get("url").or_else(|| value.get("mainEntityOfPage"));
-        let url = identity.and_then(|url| {
-            url.as_str()
-                .or_else(|| url.get("@id").and_then(|id| id.as_str()))
-        });
-        let matched = url.is_some_and(|url| {
-            page_urls[0].join(url).ok().is_some_and(|mut candidate| {
-                candidate.set_fragment(None);
-                page_urls.contains(&candidate)
-            })
-        });
-        if matched {
-            return Some((true, date));
-        }
-        if identity.is_none() {
-            best = Some((false, date));
-        }
-    }
-    // Only traverse article containers, not embedded products, comments, or recommendations.
-    let children: Vec<_> = if let Some(values) = value.as_array() {
-        values.iter().take(*remaining).collect()
-    } else {
-        ["@graph", "mainEntity"]
-            .iter()
-            .filter_map(|key| value.get(*key))
-            .collect()
-    };
-    for child in children {
-        if let Some((matched, date)) = json_ld_article_date(child, page_urls, depth + 1, remaining)
-        {
-            if matched {
-                return Some((true, date));
-            }
-            best = best.or(Some((false, date)));
-        }
-    }
-    best
-}
-
-fn parse_published_at(value: &str) -> Option<i64> {
-    if let Ok(value) = DateTime::parse_from_rfc3339(value) {
-        return Some(value.timestamp_millis());
-    }
-    if let Ok(value) = DateTime::parse_from_rfc2822(value) {
-        return Some(value.timestamp_millis());
-    }
-    for format in ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"] {
-        if let Ok(value) = NaiveDateTime::parse_from_str(value, format) {
-            return Some(value.and_utc().timestamp_millis());
-        }
-    }
-    NaiveDate::parse_from_str(value, "%Y-%m-%d")
-        .ok()
-        .and_then(|value| value.and_hms_opt(0, 0, 0))
-        .map(|value| value.and_utc().timestamp_millis())
-}
-
-fn extract_canonical_url(document: &Html, final_url: &Url) -> Option<String> {
-    let selector = Selector::parse("link[href][rel]").expect("valid canonical selector");
-    for element in document.select(&selector) {
-        let is_canonical = element.attr("rel").is_some_and(|value| {
-            value
-                .split_ascii_whitespace()
-                .any(|token| token.eq_ignore_ascii_case("canonical"))
-        });
-        if !is_canonical {
-            continue;
-        }
-        let Some(href) = element.attr("href") else {
-            continue;
-        };
-        let Ok(mut candidate) = final_url.join(href) else {
-            continue;
-        };
-        if !matches!(candidate.scheme(), "http" | "https")
-            || has_userinfo(&candidate)
-            || candidate.host_str() != final_url.host_str()
-        {
-            continue;
-        }
-        candidate.set_fragment(None);
-        if candidate.as_str().len() <= MAX_URL_BYTES {
-            return Some(candidate.to_string());
-        }
-    }
-    None
-}
-
-fn first_attribute(document: &Html, selectors: &[(&str, &str)]) -> Option<String> {
-    selectors.iter().find_map(|(selector, attribute)| {
-        let selector = Selector::parse(selector).expect("valid metadata selector");
-        document.select(&selector).find_map(|element| {
-            element
-                .attr(attribute)
-                .map(collapse_whitespace)
-                .filter(|value| !value.is_empty())
-        })
-    })
-}
-
-fn first_text(document: &Html, selectors: &[&str]) -> Option<String> {
-    selectors.iter().find_map(|selector| {
-        let selector = Selector::parse(selector).expect("valid text selector");
-        document
-            .select(&selector)
-            .take(MAX_METADATA_TEXT_CANDIDATES_PER_SELECTOR)
-            .find_map(|element| {
-                let value = collapse_whitespace(&element.text().collect::<Vec<_>>().join(" "));
-                (!value.is_empty()).then_some(value)
-            })
-    })
-}
-
-fn collapse_whitespace(value: &str) -> String {
-    value.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 fn truncate_chars(value: &str, max_characters: usize) -> String {
     value.chars().take(max_characters).collect()
-}
-
-fn has_userinfo(url: &Url) -> bool {
-    let Some((_, remainder)) = url.as_str().split_once("://") else {
-        return false;
-    };
-    let authority_end = remainder.find(['/', '?', '#']).unwrap_or(remainder.len());
-    remainder[..authority_end].contains('@')
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::content::metadata::parse_published_at;
 
     #[test]
     fn removes_decorative_heading_markers_without_removing_meaningful_hashes() {
@@ -1095,33 +838,6 @@ mod tests {
     }
 
     #[test]
-    fn finds_current_article_in_json_ld_graph_despite_unrelated_or_invalid_dates() {
-        let document = Html::parse_document(
-            r#"
-            <link rel="canonical" href="https://example.com/story">
-            <meta property="article:published_time" content="invalid">
-            <script type="application/ld+json">invalid json</script>
-            <script type="application/ld+json">[{"@graph": [
-              {"@type":"Article","url":"https://example.com/other","datePublished":"2026-08-06"},
-              {"@type":"Product","datePublished":"2026-08-07"},
-              {"@type":"Article","datePublished":"2026-08-08"},
-              {"@type":"WebPage","mainEntity":{
-                "@type":["CreativeWork","https://schema.org/BlogPosting"],
-                "mainEntityOfPage":{"@id":"https://example.com/story"},
-                "datePublished":"2026-09-03"
-              }}
-            ]}]</script>
-        "#,
-        );
-        let url = Url::parse("https://example.com/story?ref=feed").unwrap();
-
-        assert_eq!(
-            extract_published_at(&document, &url),
-            parse_published_at("2026-09-03")
-        );
-    }
-
-    #[test]
     fn leaves_publication_unknown_without_an_explicit_publication_date() {
         let extracted = extract_document(
             "https://example.com/story",
@@ -1152,5 +868,277 @@ mod tests {
             ),
             Err(ContentError::EmptyContent)
         );
+    }
+
+    #[test]
+    fn ignores_script_bloat_and_finds_non_semantic_prose_container() {
+        let huge_script = format!("window.__DATA__ = \"{}\";", "x".repeat(4_000));
+        let source = format!(
+            r#"
+            <html><body>
+              <div id="content">
+                <script>{huge_script}</script>
+                <a href="/a">Category A</a> <a href="/b">Category B</a>
+                <a href="/c">Category C</a> <a href="/d">Category D</a>
+              </div>
+              <div class="x9a2-wrapper">
+                <div class="x9b1-rail">
+                  <a href="/1">Popular link one</a>
+                  <a href="/2">Popular link two</a>
+                  <a href="/3">Popular link three</a>
+                  <a href="/4">Popular link four</a>
+                </div>
+                <div class="x9c3-post">
+                  <h1>Understanding Page Caches</h1>
+                  <p>Modern operating systems keep recently accessed disk blocks in memory so repeated reads finish quickly without hitting storage.</p>
+                  <p>When workloads exceed available RAM, eviction policies balance recency against frequency to avoid cache thrashing under scans.</p>
+                </div>
+              </div>
+            </body></html>
+            "#
+        )
+        .into_bytes();
+
+        let extracted =
+            extract_document("https://example.com/caches", source).expect("document extracts");
+
+        assert!(extracted.plain_text.contains("Understanding Page Caches"));
+        assert!(
+            extracted
+                .plain_text
+                .contains("eviction policies balance recency")
+        );
+        assert!(!extracted.plain_text.contains("Category A"));
+        assert!(!extracted.plain_text.contains("Popular link one"));
+        assert!(extracted.quality.is_article);
+    }
+
+    #[test]
+    fn prunes_boilerplate_blocks_with_window_context_while_preserving_rich_html() {
+        let source = br#"
+            <html><body>
+              <article>
+                <div class="breadcrumb"><a href="/">Home</a> / <a href="/eng">Engineering</a></div>
+                <h1>Deep Dive Into B-Trees</h1>
+                <p>Database engines rely on balanced B-trees to keep point lookups and range scans predictable even when datasets grow far beyond memory.</p>
+                <p>For example:</p>
+                <pre><code class="language-rust">fn lookup(key: u64) -> Option<u64> { Some(key) }</code></pre>
+                <p>Key references used in this benchmark:</p>
+                <ul>
+                  <li><a href="https://example.com/rfc1">Storage Engine Spec</a></li>
+                  <li><a href="https://example.com/rfc2">Page Layout Guide</a></li>
+                </ul>
+                <div class="newsletter-box">
+                  <p>Subscribe to our weekly digest for more engineering notes.</p>
+                  <a href="/subscribe">Subscribe now</a>
+                </div>
+                <div class="p-4">
+                  <a href="/share/x">Share</a>
+                  <a href="/share/hn">Hacker News</a>
+                  <a href="/share/copy">Copy link</a>
+                </div>
+                <p>Benchmarking page splits under sequential and random inserts highlights why fill factor tuning matters for write-heavy tables.</p>
+                <h2>Related Articles</h2>
+                <ul>
+                  <li><a href="/other-1">Another Post One</a></li>
+                  <li><a href="/other-2">Another Post Two</a></li>
+                </ul>
+                <section class="comments">
+                  <p>First! Great article, thanks for sharing this detailed breakdown.</p>
+                </section>
+              </article>
+            </body></html>
+        "#
+        .to_vec();
+
+        let extracted =
+            extract_document("https://example.com/btrees", source).expect("document extracts");
+
+        assert!(extracted.plain_text.contains("Deep Dive Into B-Trees"));
+        assert!(extracted.plain_text.contains("For example:"));
+        assert!(extracted.safe_html.contains("data-language=\"rust\""));
+        assert!(extracted.plain_text.contains("Storage Engine Spec"));
+        assert!(extracted.plain_text.contains("fill factor tuning matters"));
+
+        for noise in [
+            "Engineering",
+            "Subscribe to our weekly digest",
+            "Hacker News",
+            "Related Articles",
+            "Another Post One",
+            "First! Great article",
+        ] {
+            assert!(
+                !extracted.plain_text.contains(noise),
+                "unexpected boilerplate remained: {noise}"
+            );
+        }
+    }
+
+    #[test]
+    fn ranks_titles_and_strips_site_suffix_without_breaking_hyphenated_titles() {
+        let source = br#"
+            <html>
+              <head>
+                <meta property="og:site_name" content="Acme Engineering">
+                <meta property="og:title" content="Why We Batched Writes | Acme Engineering">
+                <title>Why We Batched Writes - Acme Engineering</title>
+              </head>
+              <body>
+                <header><h1>Acme Engineering</h1></header>
+                <article>
+                  <h1>Why We Batched Writes</h1>
+                  <p>Batching disk flushes reduced tail latency across every storage shard in production.</p>
+                </article>
+              </body>
+            </html>
+        "#
+        .to_vec();
+
+        let extracted =
+            extract_document("https://acme.example/writes", source).expect("document extracts");
+        assert_eq!(extracted.title.as_deref(), Some("Why We Batched Writes"));
+
+        let hyphenated = br#"
+            <html>
+              <head>
+                <title>Memory Ordering - Part 2</title>
+              </head>
+              <body>
+                <article>
+                  <h1>Memory Ordering - Part 2</h1>
+                  <p>Acquire and release fences establish happens-before relationships between threads.</p>
+                </article>
+              </body>
+            </html>
+        "#
+        .to_vec();
+
+        let extracted_hyphen =
+            extract_document("https://systems.example/mem", hyphenated).expect("document extracts");
+        assert_eq!(
+            extracted_hyphen.title.as_deref(),
+            Some("Memory Ordering - Part 2")
+        );
+    }
+
+    #[test]
+    fn gates_and_ranks_authors_from_json_ld_and_bylines_while_rejecting_urls_and_noise() {
+        let with_json_ld = br#"
+            <html>
+              <head>
+                <meta property="article:author" content="https://www.facebook.com/acme">
+                <script type="application/ld+json">{
+                  "@type": "Article",
+                  "url": "https://example.com/post",
+                  "author": [
+                    {"@type": "Person", "name": "Dr. J. K. Doe"},
+                    {"@type": "Person", "name": "Lin Feng"}
+                  ]
+                }</script>
+              </head>
+              <body><article><p>Substantial technical article text for verification.</p></article></body>
+            </html>
+        "#
+        .to_vec();
+
+        let extracted =
+            extract_document("https://example.com/post", with_json_ld).expect("document extracts");
+        assert_eq!(extracted.author.as_deref(), Some("Dr. J. K. Doe, Lin Feng"));
+
+        let with_byline = r#"
+            <html><body>
+              <article>
+                <header>
+                  <h1>Release Notes</h1>
+                  <div class="byline">By Jane Smith · Aug 24, 2026 · 5 min read</div>
+                </header>
+                <p>This release focuses on parser speed and memory reductions across the board.</p>
+              </article>
+            </body></html>
+        "#
+        .as_bytes()
+        .to_vec();
+
+        let extracted_byline =
+            extract_document("https://example.com/notes", with_byline).expect("document extracts");
+        assert_eq!(extracted_byline.author.as_deref(), Some("Jane Smith"));
+
+        let noise_only = br#"
+            <html>
+              <head><meta name="author" content="admin"></head>
+              <body><article><p>Unattributed company announcement text.</p></article></body>
+            </html>
+        "#
+        .to_vec();
+
+        let extracted_noise =
+            extract_document("https://example.com/anon", noise_only).expect("document extracts");
+        assert_eq!(extracted_noise.author, None);
+    }
+
+    #[test]
+    fn extracts_contextual_header_publication_date_while_skipping_updated_times() {
+        let source = br#"
+            <html><body>
+              <article>
+                <header>
+                  <h1>Rust Async Internals</h1>
+                  <div class="post-meta">
+                    <time datetime="2026-08-24">Aug 24, 2026</time>
+                    <span>Updated <time datetime="2026-09-01">Sep 1, 2026</time></span>
+                  </div>
+                </header>
+                <p>Executors poll futures whenever their registered waker signals readiness.</p>
+              </article>
+            </body></html>
+        "#
+        .to_vec();
+
+        let extracted =
+            extract_document("https://example.com/async", source).expect("document extracts");
+        assert_eq!(extracted.published_at, parse_published_at("2026-08-24"));
+        assert_eq!(
+            parse_published_at("2026-08-24T02:03:04+0800"),
+            parse_published_at("2026-08-24T02:03:04+08:00")
+        );
+        assert_eq!(
+            parse_published_at("2026年8月24日"),
+            parse_published_at("2026-08-24")
+        );
+    }
+
+    #[test]
+    fn detects_block_walls_and_link_heavy_non_articles_in_extraction_quality() {
+        let block_wall = br#"
+            <html><body>
+              <main>
+                <h1>Attention Required</h1>
+                <p>Please enable JavaScript and verify you are human before continuing to this page.</p>
+              </main>
+            </body></html>
+        "#
+        .to_vec();
+
+        let wall_doc =
+            extract_document("https://example.com/blocked", block_wall).expect("document extracts");
+        assert!(wall_doc.quality.block_wall_detected);
+        assert!(!wall_doc.quality.is_article);
+
+        let index_page = br#"
+            <html><body>
+              <main>
+                <p><a href="/1">First Story Title</a> <a href="/2">Second Story Title</a>
+                   <a href="/3">Third Story Title</a> <a href="/4">Fourth Story Title</a>
+                   <a href="/5">Fifth Story Title</a> <a href="/6">Sixth Story Title</a></p>
+              </main>
+            </body></html>
+        "#
+        .to_vec();
+
+        let index_doc =
+            extract_document("https://example.com/index", index_page).expect("document extracts");
+        assert!(!index_doc.quality.is_article);
+        assert!(index_doc.quality.link_density_pct >= 80);
     }
 }

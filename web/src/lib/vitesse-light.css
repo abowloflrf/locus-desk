@@ -1,95 +1,95 @@
-/* Palette from Shiki's built-in vitesse-light theme; token scopes are resolved by Shiki. */
+/* Adaptive syntax palette derived from Shiki's Vitesse Light & Dark themes. */
 :is(.markdown-content, .reader-content) {
-  --code-foreground: #393a34;
-  --code-background: #ffffff;
+  --code-foreground: light-dark(#393a34, #dbd7ca);
+  --code-background: light-dark(#ffffff, #1b1b1b);
 }
 
 :is(.markdown-content, .reader-content) .shiki-fg-005cc5 {
-  color: #005cc5;
+  color: light-dark(#005cc5, #79b8ff);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-1c6b48 {
-  color: #1c6b48;
+  color: light-dark(#1c6b48, #4d9375);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-1e754f {
-  color: #1e754f;
+  color: light-dark(#1e754f, #4d9375);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-22863a {
-  color: #22863a;
+  color: light-dark(#22863a, #85e89d);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-2e808f {
-  color: #2e808f;
+  color: light-dark(#2e808f, #5eaab5);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-2e8f82 {
-  color: #2e8f82;
+  color: light-dark(#2e8f82, #5da994);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-2f798a {
-  color: #2f798a;
+  color: light-dark(#2f798a, #5eaab5);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-393a34 {
-  color: #393a34;
+  color: light-dark(#393a34, #dbd7ca);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-393a3490 {
-  color: #393a3490;
+  color: light-dark(#393a3490, #dbd7ca99);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-586069 {
-  color: #586069;
+  color: light-dark(#586069, #959da5);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-59873a {
-  color: #59873a;
+  color: light-dark(#59873a, #80a665);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-5a6aa6 {
-  color: #5a6aa6;
+  color: light-dark(#5a6aa6, #8b9fe8);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-6f42c1 {
-  color: #6f42c1;
+  color: light-dark(#6f42c1, #b392f0);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-998418 {
-  color: #998418;
+  color: light-dark(#998418, #e6cc77);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-99841877 {
-  color: #99841877;
+  color: light-dark(#99841877, #e6cc7799);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-999999 {
-  color: #999999;
+  color: light-dark(#999999, #888888);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-a0ada0 {
-  color: #a0ada0;
+  color: light-dark(#a0ada0, #758575);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-a65e2b {
-  color: #a65e2b;
+  color: light-dark(#a65e2b, #d4976c);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-ab5959 {
-  color: #ab5959;
+  color: light-dark(#ab5959, #cb7676);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-ab5e3f {
-  color: #ab5e3f;
+  color: light-dark(#ab5e3f, #d4976c);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-b05a78 {
-  color: #b05a78;
+  color: light-dark(#b05a78, #d9739f);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-b07d48 {
-  color: #b07d48;
+  color: light-dark(#b07d48, #bd976a);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-b31d28 {
-  color: #b31d28;
+  color: light-dark(#b31d28, #f97583);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-b56959 {
-  color: #b56959;
+  color: light-dark(#b56959, #c98a7d);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-b5695977 {
-  color: #b5695977;
+  color: light-dark(#b5695977, #c98a7d99);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-bda437 {
-  color: #bda437;
+  color: light-dark(#bda437, #e6cc77);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-e36209 {
-  color: #e36209;
+  color: light-dark(#e36209, #ffab70);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-f6f8fa {
-  color: #f6f8fa;
+  color: light-dark(#f6f8fa, #24292e);
 }
 :is(.markdown-content, .reader-content) .shiki-fg-fafbfc {
-  color: #fafbfc;
+  color: light-dark(#fafbfc, #1b1f23);
 }
 :is(.markdown-content, .reader-content) .shiki-italic {
   font-style: italic;

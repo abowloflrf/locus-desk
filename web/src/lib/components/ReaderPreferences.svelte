@@ -95,7 +95,6 @@
         onclick={() => onChange(defaultReaderPreferences($language))}
         size="sm"
         variant="ghost"
-        class="max-md:min-h-11 pointer-coarse:min-h-11"
       >
         <RotateCcw data-icon="inline-start" />
         {$t('Reset')}
@@ -114,7 +113,7 @@
                 aria-labelledby="reader-font-label reader-font-value"
                 variant="outline"
                 size="sm"
-                class="w-full min-w-0 justify-between max-md:min-h-11 pointer-coarse:min-h-11"
+                class="w-full min-w-0 justify-between"
               >
                 <span id="reader-font-value" class="truncate"
                   >{selectedFont.value === 'system' ? $t('System') : selectedFont.label}</span
@@ -135,7 +134,6 @@
                   aria-label={$t('{font} typeface', {
                     font: option.value === 'system' ? $t('System') : option.label,
                   })}
-                  class="min-h-8 max-md:min-h-11 pointer-coarse:min-h-11"
                 >
                   <span style:font-family={option.family}
                     >{option.value === 'system' ? $t('System') : option.label}</span
@@ -161,7 +159,7 @@
           {#each READER_FONT_SIZES as option}
             <ToggleGroup.Item
               aria-label={$t('{size} pixel text', { size: option.label })}
-              class="flex-auto px-1 max-md:min-h-11"
+              class="flex-auto px-1"
               value={option.value}
             >
               {option.label}
@@ -182,7 +180,7 @@
           variant="segmented"
         >
           {#each READER_LINE_HEIGHTS as option}
-            <ToggleGroup.Item class="flex-auto px-1 max-md:min-h-11" value={option.value}>
+            <ToggleGroup.Item class="flex-auto px-1" value={option.value}>
               {$t(option.label)}
             </ToggleGroup.Item>
           {/each}
@@ -203,7 +201,7 @@
           {#each READER_WIDTHS as option}
             <ToggleGroup.Item
               aria-label={$t('{width} article width', { width: $t(option.label) })}
-              class="flex-auto px-1 max-md:min-h-11"
+              class="flex-auto px-1"
               value={option.value}
             >
               {$t(option.label)}
@@ -223,7 +221,7 @@
                 aria-labelledby="reader-translation-language-label reader-translation-language-value"
                 variant="outline"
                 size="sm"
-                class="w-full min-w-0 justify-between max-md:min-h-11 pointer-coarse:min-h-11"
+                class="w-full min-w-0 justify-between"
               >
                 <span id="reader-translation-language-value" class="truncate"
                   >{$t(selectedTranslationLanguage.label)}</span
@@ -242,7 +240,6 @@
                 <DropdownMenu.RadioItem
                   value={option.value}
                   aria-label={$t(option.label)}
-                  class="min-h-8 max-md:min-h-11 pointer-coarse:min-h-11"
                 >
                   {$t(option.label)}
                 </DropdownMenu.RadioItem>

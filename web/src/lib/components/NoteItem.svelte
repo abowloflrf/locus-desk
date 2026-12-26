@@ -99,6 +99,7 @@
   const savedDraft = $derived(drafts?.read(note.uid) ?? null);
 
   function beginEdit(): void {
+    actionsOpen = false;
     // Keep the loading editor from shrinking the scroll range at the end of the list.
     editMinHeight = noteElement?.getBoundingClientRect().height ?? 0;
     editing = true;
@@ -180,7 +181,7 @@
           {#each note.tags as tag}
             <Button
               aria-label={$t('Filter by tag {tag}', { tag })}
-              class="tag-chip pointer-coarse:min-w-11 px-0"
+              class="tag-chip px-0"
               disabled={!onTag}
               onclick={() => onTag?.(tag)}
               size="xs"
@@ -200,6 +201,30 @@
   </div>
   {#if !editing}
     <div aria-label={$t('Memo actions')} class="note-actions list-action-group">
+      {#if mode === 'active'}
+        <Button
+          aria-label={note.pinned ? $t('Unpin') : $t('Pin')}
+          class={note.pinned ? 'hidden text-foreground md:inline-flex' : 'hidden md:inline-flex'}
+          disabled={busy}
+          onclick={() => void handlePin()}
+          size="icon-sm"
+          title={note.pinned ? $t('Unpin') : $t('Pin')}
+          variant="ghost"
+        >
+          <Pin aria-hidden="true" />
+        </Button>
+      {/if}
+      <Button
+        aria-label={$t('Edit')}
+        class="hidden md:inline-flex"
+        disabled={busy}
+        onclick={() => void beginEdit()}
+        size="icon-sm"
+        title={$t('Edit')}
+        variant="ghost"
+      >
+        <Pencil aria-hidden="true" />
+      </Button>
       <DropdownMenu.Root onOpenChange={(open) => (actionsOpen = open)} open={actionsOpen}>
         <DropdownMenu.Trigger disabled={busy}>
           {#snippet child({ props })}
@@ -218,7 +243,6 @@
           <DropdownMenu.Content align="end" class="w-40" forceMount>
             <DropdownMenu.Group>
               <DropdownMenu.Item
-                class="min-h-11 md:min-h-0 pointer-coarse:min-h-11"
                 onclick={(event) => {
                   if (!onOpenMemo || !isPlainLinkClick(event)) return;
                   event.preventDefault();
@@ -233,7 +257,6 @@
                 {/snippet}
               </DropdownMenu.Item>
               <DropdownMenu.Item
-                class="min-h-11 md:min-h-0 pointer-coarse:min-h-11"
                 disabled={busy}
                 onclick={(event) => {
                   if (busy || !onOpenMemo || !isPlainLinkClick(event)) return;
@@ -317,9 +340,41 @@
   >
     <Dialog.Header class="shrink-0 pr-8 text-left">
       <Dialog.Title class="sr-only">{$t('Memo')}</Dialog.Title>
-      <Dialog.Description
-        >{formatNoteTimestamp(note.createdAt, timeZone, $language)}</Dialog.Description
-      >
+      <div class="flex items-center justify-between gap-2">
+        <Dialog.Description
+          >{formatNoteTimestamp(note.createdAt, timeZone, $language)}</Dialog.Description
+        >
+        <div class="flex items-center gap-1">
+          {#if onOpenMemo}
+            <Button
+              href={pathForMemo(note.uid)}
+              onclick={(event) => {
+                if (!isPlainLinkClick(event)) return;
+                event.preventDefault();
+                readerOpen = false;
+                onOpenMemo(note.uid);
+              }}
+              size="sm"
+              variant="ghost"
+            >
+              <Maximize data-icon="inline-start" aria-hidden="true" />
+              {$t('Focus view')}
+            </Button>
+          {/if}
+          <Button
+            disabled={busy}
+            onclick={() => {
+              readerOpen = false;
+              beginEdit();
+            }}
+            size="sm"
+            variant="ghost"
+          >
+            <Pencil data-icon="inline-start" aria-hidden="true" />
+            {$t('Edit')}
+          </Button>
+        </div>
+      </div>
     </Dialog.Header>
     <div
       class="memo-reader min-h-0 overflow-y-auto overscroll-contain pr-2"
@@ -341,7 +396,7 @@
     gap: 2px;
     align-content: start;
     align-items: start;
-    padding: 12px 16px;
+    padding: 10px 14px;
     overflow: visible;
     background: var(--card);
     border: 1px solid var(--border);
@@ -361,7 +416,7 @@
   .note-item.editing:hover,
   .note-item.editing:focus-visible,
   .note-item.editing:has(:focus-visible) {
-    background: var(--background);
+    background: var(--card);
     border-color: var(--ring);
   }
 
@@ -383,7 +438,7 @@
     align-items: center;
     gap: 8px;
     min-height: 20px;
-    padding-right: 36px;
+    padding-right: 104px;
     margin-bottom: 4px;
   }
 
@@ -462,13 +517,6 @@
 
     .note-meta time {
       line-height: 20px;
-    }
-  }
-
-  @media (max-width: 767px), (pointer: coarse) {
-    .note-body :global(.memo-expand) {
-      min-height: 44px;
-      min-width: 44px;
     }
   }
 </style>

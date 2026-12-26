@@ -2,13 +2,13 @@
   import { type VariantProps, tv } from 'tailwind-variants';
 
   export const inputVariants = tv({
-    base: 'h-9 pointer-coarse:h-11 rounded-md border border-input bg-transparent px-2.5 py-1 text-base shadow-none transition-[color,box-shadow] file:h-7 file:text-sm file:font-medium aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 w-full min-w-0 outline-none file:inline-flex file:border-0 file:bg-transparent file:text-foreground placeholder:text-muted-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
+    base: 'h-8 rounded-md border border-input bg-transparent px-2.5 py-1 text-[13px] shadow-none transition-[color,box-shadow] file:h-6 file:text-[13px] file:font-medium aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 dark:bg-input/30 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 w-full min-w-0 outline-none file:inline-flex file:border-0 file:bg-transparent file:text-foreground placeholder:text-muted-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
     variants: {
       variant: {
-        default: 'focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50',
+        default: 'focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50',
         flat: 'forced-colors:border-[CanvasText]',
         'task-title':
-          'h-9 rounded-none border-0 border-b border-ring px-0 text-[15px] md:text-[15px] focus-visible:border-ring focus-visible:ring-0 focus-visible:ring-ring/50 pointer-coarse:text-base',
+          'h-8 rounded-none border-0 border-b border-ring px-0 text-[13px] focus-visible:border-ring focus-visible:ring-0',
       },
     },
     defaultVariants: {

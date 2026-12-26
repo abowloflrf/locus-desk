@@ -184,7 +184,6 @@
   <Field.Field data-invalid={Boolean(fieldError)}>
     <Field.Label for={id}>{$t(field.label)}</Field.Label>
     <Input
-      class="max-md:min-h-11"
       {id}
       type="number"
       inputmode={field.integer ? 'numeric' : 'decimal'}
@@ -204,7 +203,7 @@
   </Field.Field>
 {/snippet}
 
-<p class="mb-6 text-sm leading-6 text-muted-foreground">
+<p class="mb-4 text-[13px] leading-5 text-muted-foreground">
   {$t('Bilingual reading sends passages, titles and URLs to this OpenAI-compatible service.')}
 </p>
 {#if loading}
@@ -220,7 +219,7 @@
     novalidate
     aria-busy={busy || testing}
   >
-    <Field.Group class="gap-5">
+    <Field.Group>
       <ProviderFields
         prefix="translation"
         bind:baseUrl={values.baseUrl}
@@ -237,7 +236,7 @@
         <Field.Label for="translation-model">{$t('Model')}</Field.Label>
         <div class="flex gap-2">
           <Input
-            class="max-md:min-h-11 min-w-0 flex-1"
+            class="min-w-0 flex-1"
             id="translation-model"
             type="text"
             list="translation-model-options"
@@ -253,7 +252,7 @@
           <Button
             type="button"
             variant="outline"
-            class="max-md:min-h-11 shrink-0"
+            class="shrink-0"
             disabled={busy || testing || loadingModels}
             onclick={() => void loadModels()}
           >

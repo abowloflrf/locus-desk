@@ -863,15 +863,12 @@ describe('Memo focus editing', () => {
 });
 
 async function openComposerFocusEdit(root: HTMLElement): Promise<void> {
-  root
-    .querySelector<HTMLButtonElement>('[aria-label="Memo composer actions"]')!
-    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-  const item = await vi.waitFor(() => {
-    const link = document.querySelector<HTMLAnchorElement>('a[role="menuitem"][href="/notes/new"]');
-    expect(link?.textContent).toContain('Edit full screen');
-    return link!;
+  const link = await vi.waitFor(() => {
+    const anchor = root.querySelector<HTMLAnchorElement>('a[href="/notes/new"]');
+    expect(anchor).not.toBeNull();
+    return anchor!;
   });
-  item.click();
+  link.click();
 }
 
 async function getMemoEditor(root: HTMLElement): Promise<EditorView> {

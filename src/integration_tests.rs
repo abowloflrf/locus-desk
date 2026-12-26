@@ -1918,18 +1918,16 @@ async fn translation_models_endpoint_reuses_saved_key_and_returns_unique_ids() {
     let address = listener.local_addr().unwrap();
     let provider = Router::new().route(
         "/v1/models",
-        axum::routing::get(
-            |headers: axum::http::HeaderMap| async move {
-                assert_eq!(headers["authorization"], "Bearer saved-key");
-                axum::Json(json!({"data":[
-                    {"id":"model-a"},
-                    {"id":" model-b "},
-                    {"id":""},
-                    {"id":"model-a"},
-                    {"id":"bad\u{0}id"}
-                ]}))
-            },
-        ),
+        axum::routing::get(|headers: axum::http::HeaderMap| async move {
+            assert_eq!(headers["authorization"], "Bearer saved-key");
+            axum::Json(json!({"data":[
+                {"id":"model-a"},
+                {"id":" model-b "},
+                {"id":""},
+                {"id":"model-a"},
+                {"id":"bad\u{0}id"}
+            ]}))
+        }),
     );
     let server = tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
     let saved = app

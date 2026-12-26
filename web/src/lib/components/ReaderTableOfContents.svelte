@@ -328,12 +328,12 @@
 
   .reader-toc :global(.toc-trigger) {
     display: flex;
-    width: 44px;
-    min-height: 44px;
+    width: 32px;
+    min-height: 32px;
     justify-content: center;
-    padding: 12px 8px;
+    padding: 8px 6px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     background: var(--background);
     color: var(--muted-foreground);
     cursor: pointer;
@@ -450,11 +450,6 @@
     }
     .toc-markers {
       display: none;
-    }
-  }
-  @media (max-width: 767px), (pointer: coarse) {
-    .toc-list a {
-      min-height: 44px;
     }
   }
   @media (prefers-reduced-motion: reduce) {

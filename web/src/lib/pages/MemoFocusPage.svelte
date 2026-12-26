@@ -40,13 +40,7 @@
   const saving = $derived(editing && drafts.isSaving(uid ?? newMemoDraftKey));
 
   const backRoute = $derived(source ?? (note?.status === 'ARCHIVED' ? 'archive' : 'notes'));
-  const backLabel = $derived(
-    backRoute === 'home'
-      ? 'Back to Workspace'
-      : backRoute === 'archive'
-        ? 'Back to Archive'
-        : 'Back to Memos',
-  );
+  const backLabel = $derived(backRoute === 'archive' ? 'Back to Archive' : 'Back to Memos');
 
   onMount(() => {
     if (uid) void load(uid);
@@ -106,7 +100,7 @@
       : 'sticky top-0 z-10 mb-4 bg-background pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2'}
   >
     <Button
-      class="min-h-11 md:min-h-0 pointer-coarse:min-h-11 -ml-2"
+      class="-ml-2"
       href={pathForRoute(backRoute)}
       disabled={saving}
       onclick={(event) => {

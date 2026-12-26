@@ -87,7 +87,7 @@
     <Plus />
   </Dialog.Trigger>
   <Dialog.Content
-    class="max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto overscroll-contain sm:max-w-xl"
+    class="max-h-[calc(100dvh-2rem)] gap-3 overflow-y-auto overscroll-contain sm:max-w-md"
     aria-describedby={undefined}
     showCloseButton={!submitting}
     onOpenAutoFocus={(event) => {
@@ -103,7 +103,7 @@
       <Dialog.Title>{$t('Save a link')}</Dialog.Title>
     </Dialog.Header>
     <form aria-busy={submitting} bind:this={form} onsubmit={submit}>
-      <Field.Group class="gap-4">
+      <Field.Group class="gap-3">
         <Field.Field data-invalid={Boolean(error)}>
           <Field.Label class="sr-only" for="library-url">{$t('URL')}</Field.Label>
           <Input

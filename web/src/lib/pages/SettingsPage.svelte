@@ -163,11 +163,11 @@
     <h1 class="max-md:sr-only">{$t('Settings')}</h1>
   </header>
   <Tabs.Root bind:value={active} class="max-w-[640px]">
-    <Tabs.List aria-label={$t('Settings')} class="mb-6 flex gap-5 border-b max-sm:gap-0">
+    <Tabs.List aria-label={$t('Settings')} class="mb-4 flex gap-4 border-b max-sm:gap-0">
       {#each tabs as [value, label] (value)}
         <Tabs.Trigger
           {value}
-          class="-mb-px min-h-11 border-b-2 border-transparent text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:border-foreground data-[state=active]:text-foreground max-sm:flex-1"
+          class="-mb-px border-b-2 border-transparent py-2 text-[13px] font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:border-foreground data-[state=active]:text-foreground max-sm:flex-1"
         >
           {$t(label)}
         </Tabs.Trigger>
@@ -175,7 +175,7 @@
     </Tabs.List>
     <Tabs.Content value="general"><GeneralSettings /></Tabs.Content>
     <Tabs.Content value="summary">
-      <p class="mb-6 text-sm leading-6 text-muted-foreground">
+      <p class="mb-4 text-[13px] leading-5 text-muted-foreground">
         {$t('Configure an OpenAI-compatible provider for article summaries in Library.')}
       </p>
       {#if loading}
@@ -195,7 +195,7 @@
           novalidate
           aria-busy={busy || testing}
         >
-          <Field.Group class="gap-5">
+          <Field.Group>
             <ProviderFields
               prefix="ai"
               bind:baseUrl
@@ -207,7 +207,6 @@
             <Field.Field data-invalid={Boolean(errors.model)}>
               <Field.Label for="ai-model">{$t('Model')}</Field.Label>
               <Input
-                class="max-md:min-h-11"
                 id="ai-model"
                 bind:value={model}
                 disabled={busy || testing}

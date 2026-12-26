@@ -296,9 +296,7 @@
 
 <div bind:this={pageElement} class="page archive-page">
   <header class="page-header">
-    <div>
-      <h1>{$t('Archive')}</h1>
-    </div>
+    <h1 class="max-md:sr-only">{$t('Archive')}</h1>
     <SearchField
       label={$t('Search archived memos')}
       placeholder={$t('Search archive')}

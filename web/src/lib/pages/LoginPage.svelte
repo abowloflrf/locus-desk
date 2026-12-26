@@ -48,7 +48,7 @@
 </script>
 
 <main class="login-page h-full overflow-y-auto bg-background px-6 py-12">
-  <div class="mx-auto flex min-h-full w-full max-w-[320px] flex-col justify-center gap-8">
+  <div class="mx-auto flex min-h-full w-full max-w-[300px] flex-col justify-center gap-6">
     <a
       class="flex items-center gap-2 text-sm font-semibold"
       href="/"
@@ -61,11 +61,11 @@
       <span>Locus Desk</span>
     </a>
     <section aria-labelledby="login-title">
-      <form class="login-form flex w-full flex-col gap-4" onsubmit={submit}>
+      <form class="login-form flex w-full flex-col gap-3" onsubmit={submit}>
         <div>
-          <h1 class="mb-2 text-xl font-semibold tracking-tight" id="login-title">{$t('Sign in')}</h1
+          <h1 class="mb-1 text-lg font-semibold tracking-tight" id="login-title">{$t('Sign in')}</h1
           >
-          <p class="mb-0 text-sm text-muted-foreground">{$t('Access your personal workspace.')}</p>
+          <p class="mb-0 text-[13px] text-muted-foreground">{$t('Access your personal workspace.')}</p>
         </div>
 
         <Field.Group>
@@ -98,7 +98,7 @@
         </Field.Group>
 
         {#if error}<Field.Error class="login-error">{error}</Field.Error>{/if}
-        <Button class="login-button h-11 w-full" disabled={busy} type="submit">
+        <Button class="login-button w-full" disabled={busy} type="submit">
           {#if busy}<Spinner data-icon="inline-start" />{/if}
           {busy ? $t('Signing in…') : $t('Sign in')}
         </Button>

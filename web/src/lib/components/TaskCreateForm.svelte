@@ -67,7 +67,7 @@
 <form class="task-create" onsubmit={submit}>
   <Field.Field class="gap-2" data-invalid={Boolean(error)}>
     <Field.Label class="sr-only" for={`new-task-${mode}`}>{$t('Task title')}</Field.Label>
-    <InputGroup.Root variant="task">
+    <InputGroup.Root class="bg-card" variant="task">
       <InputGroup.Addon><Plus /></InputGroup.Addon>
       <InputGroup.Input
         bind:ref={titleInput}

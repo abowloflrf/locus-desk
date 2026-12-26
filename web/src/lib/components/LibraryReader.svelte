@@ -4,6 +4,7 @@
   import '../vitesse-light.css';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import BookOpenCheck from '@lucide/svelte/icons/book-open-check';
+  import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Languages from '@lucide/svelte/icons/languages';
   import Maximize2 from '@lucide/svelte/icons/maximize-2';
@@ -48,6 +49,7 @@
   import ArticleSummary from './ArticleSummary.svelte';
   import { Button } from './ui/button';
   import * as Alert from './ui/alert';
+  import * as DropdownMenu from './ui/dropdown-menu';
   import * as Empty from './ui/empty';
   import { Spinner } from './ui/spinner';
 
@@ -627,35 +629,6 @@
         onChange={updateReaderPreferences}
         preferences={readerPreferences}
       />
-      {#if sourceUrl}
-        <Button
-          aria-label={$t('Open source: {source}', { source: sourceHostname() || $t('saved page') })}
-          href={sourceUrl}
-          rel="noopener noreferrer"
-          target="_blank"
-          title={$t('Open source')}
-          variant="ghost"
-        >
-          <span class="reader-action-label">{sourceHostname() || $t('Open source')}</span>
-          <ExternalLink data-icon="inline-end" />
-        </Button>
-      {/if}
-      {#if onRetry && item.processingStatus === 'READY'}
-        <Button
-          aria-label={$t('Refresh article')}
-          disabled={busy || item.refreshStatus === 'PENDING'}
-          onclick={() => void onRetry(item)}
-          title={$t('Refresh article')}
-          variant="ghost"
-        >
-          {#if busy || item.refreshStatus === 'PENDING'}<Spinner
-              data-icon="inline-start"
-            />{:else}<RefreshCw data-icon="inline-start" />{/if}
-          <span class="reader-action-label"
-            >{item.refreshStatus === 'PENDING' ? $t('Refreshing') : $t('Refresh')}</span
-          >
-        </Button>
-      {/if}
       <Button
         aria-label={item.readAt ? $t('Mark as unread') : $t('Mark as read')}
         aria-pressed={Boolean(item.readAt)}
@@ -666,6 +639,55 @@
         <BookOpenCheck data-icon="inline-start" />
         <span class="reader-action-label">{item.readAt ? $t('Read') : $t('Mark read')}</span>
       </Button>
+      {#if sourceUrl || (onRetry && item.processingStatus === 'READY')}
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger>
+            {#snippet child({ props })}
+              <Button
+                {...props}
+                aria-label={$t('More article actions')}
+                size="icon"
+                title={$t('More article actions')}
+                variant="ghost"
+              >
+                {#if item.refreshStatus === 'PENDING'}<Spinner />{:else}<Ellipsis />{/if}
+              </Button>
+            {/snippet}
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end" class="w-48">
+            <DropdownMenu.Group>
+              {#if sourceUrl}
+                <DropdownMenu.Item>
+                  {#snippet child({ props })}
+                    <a
+                      {...props}
+                      aria-label={$t('Open source: {source}', {
+                        source: sourceHostname() || $t('saved page'),
+                      })}
+                      href={sourceUrl}
+                      rel="noopener noreferrer"
+                      target="_blank"
+                    >
+                      <ExternalLink />
+                      <span class="truncate">{sourceHostname() || $t('Open source')}</span>
+                    </a>
+                  {/snippet}
+                </DropdownMenu.Item>
+              {/if}
+              {#if onRetry && item.processingStatus === 'READY'}
+                <DropdownMenu.Item
+                  aria-label={$t('Refresh article')}
+                  disabled={busy || item.refreshStatus === 'PENDING'}
+                  onclick={() => void onRetry(item)}
+                >
+                  <RefreshCw />
+                  {item.refreshStatus === 'PENDING' ? $t('Refreshing') : $t('Refresh')}
+                </DropdownMenu.Item>
+              {/if}
+            </DropdownMenu.Group>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+      {/if}
       {#if mode === 'preview' && onExpand && item.processingStatus === 'READY' && item.contentAvailable}
         <Button
           aria-label={$t('Open full screen')}
@@ -949,11 +971,11 @@
     z-index: 10;
     display: flex;
     width: min(100%, 1040px);
-    min-height: 44px;
-    gap: 24px;
+    min-height: 36px;
+    gap: 16px;
     align-items: center;
     justify-content: space-between;
-    margin: 0 auto 52px;
+    margin: 0 auto 32px;
     background: var(--background);
     transition:
       opacity 160ms ease,
@@ -1010,7 +1032,7 @@
 
   .reader-layout.has-outline {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px;
+    grid-template-columns: minmax(0, 1fr) 32px;
     gap: calc(var(--reader-gutter) + 8px);
     margin-inline-end: calc(8px - var(--reader-gutter));
   }
@@ -1144,6 +1166,8 @@
 
   .reader-content :global(.reader-translation) {
     margin: 8px 0 var(--prose-block-gap);
+    padding-inline-start: 12px;
+    border-inline-start: 2px solid var(--border);
     color: var(--muted-foreground);
     font-family: inherit;
     font-size: 0.9em;
@@ -1186,12 +1210,8 @@
   }
 
   .reader-content :global(.reader-translation-body) {
-    font-style: italic;
-    text-decoration-line: underline;
-    text-decoration-style: dashed;
-    text-decoration-color: var(--translation-underline);
-    text-decoration-thickness: 1.5px;
-    text-underline-offset: 4px;
+    font-style: normal;
+    text-decoration: none;
   }
 
   .reader-content :global(.reader-translation-body code) {
@@ -1331,8 +1351,6 @@
     }
 
     .reader-actions :global([data-slot='button']) {
-      min-width: 44px;
-      min-height: 44px;
       padding-inline: 8px;
     }
 
@@ -1359,7 +1377,6 @@
 
   @media (max-width: 480px) {
     .reader-toolbar :global(.reader-back) {
-      min-width: 44px;
       padding-inline: 0;
     }
 

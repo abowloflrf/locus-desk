@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PanelRight from '@lucide/svelte/icons/panel-right';
   import { onMount } from 'svelte';
 
   import { getSession, login, logout } from './lib/api/auth';
@@ -6,10 +7,11 @@
   import type { SessionInfo } from './lib/api/types';
   import { provideLocale, setDocumentLanguage, type UiError } from './lib/locale';
   import type { MemoListView } from './lib/memo-view';
+  import { theme } from './lib/theme';
   import { Button } from './lib/components/ui/button';
   import { Spinner } from './lib/components/ui/spinner';
   import LoginPage from './lib/pages/LoginPage.svelte';
-  import MemoSearchDialog from './lib/components/MemoSearchDialog.svelte';
+  import CommandPalette from './lib/components/CommandPalette.svelte';
   import {
     isMemoListRoute,
     memoUidFromPath,
@@ -32,6 +34,16 @@
   type AuthStatus = 'checking' | 'anonymous' | 'authenticated' | 'error';
   type MemoSource = { route: MemoListRoute; inlineEdit: boolean };
 
+  const TODO_RAIL_STORAGE_KEY = 'locus:todo-rail-open';
+
+  function readTodoRailPreference(): boolean {
+    try {
+      return window.localStorage.getItem(TODO_RAIL_STORAGE_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  }
+
   let pathname = $state(window.location.pathname);
   let route = $derived(routeFromPath(pathname));
   let memoEditing = $derived(route === 'memo-editor');
@@ -48,6 +60,8 @@
   let focusMainRequested = $state(false);
   let searchOpen = $state(false);
   let focusComposerOnOpen = $state(true);
+  let todoRailOpen = $state(readTodoRailPreference());
+  let libraryFocusUid = $state<string | null>(null);
   const historyKey = 'locusMemoView';
   const historyStart = Date.now();
   const memoViews = new Map<string, MemoListView>();
@@ -65,7 +79,7 @@
 
   $effect(() => {
     if (authStatus === 'authenticated' && route === 'login') {
-      queueMicrotask(() => navigate('home', true));
+      queueMicrotask(() => navigate('notes', true));
     }
   });
 
@@ -77,6 +91,7 @@
   });
 
   onMount(() => {
+    const teardownTheme = theme.init();
     setUnauthorizedHandler(handleUnauthorized);
     memoView = getMemoView(route);
     const handlePopState = () => {
@@ -121,6 +136,7 @@
     void checkSession();
 
     return () => {
+      teardownTheme();
       window.clearInterval(sessionRefreshTimer);
       setUnauthorizedHandler(null);
       advanceSessionGeneration();
@@ -267,13 +283,12 @@
     const next = routeFromPath(path);
     immersive = false;
     searchOpen = false;
-    focusComposerOnOpen = route === 'login' && (next === 'home' || next === 'notes');
+    focusComposerOnOpen = route === 'login' && next === 'notes';
     const focusMain = authStatus === 'authenticated' && pathname !== path && !focusComposerOnOpen;
     if (window.location.pathname !== path) {
       saveMemoScroll();
-      const keepMemoView = replace && route === 'home' && next === 'notes';
       if (replace) {
-        window.history.replaceState(keepMemoView ? window.history.state : {}, '', path);
+        window.history.replaceState({}, '', path);
       } else {
         window.history.pushState(
           source ? { memoSource: source.route, inlineEdit: source.inlineEdit } : {},
@@ -318,6 +333,27 @@
     searchOpen = false;
     const source = isMemoListRoute(route) ? { route, inlineEdit: false } : undefined;
     navigateToPath(pathForMemo(uid), false, source);
+  }
+
+  function openNewMemoFromPalette(): void {
+    searchOpen = false;
+    const source = isMemoListRoute(route) ? { route, inlineEdit: false } : undefined;
+    navigateToPath(pathForMemoEditor(), false, source);
+  }
+
+  function openLibraryItemFromPalette(uid: string): void {
+    searchOpen = false;
+    libraryFocusUid = uid;
+    if (route !== 'library') navigate('library');
+  }
+
+  function toggleTodoRail(): void {
+    todoRailOpen = !todoRailOpen;
+    try {
+      window.localStorage.setItem(TODO_RAIL_STORAGE_KEY, String(todoRailOpen));
+    } catch {
+      // Keep the updated panel state in memory if storage is unavailable.
+    }
   }
 
   function handleGlobalKeydown(event: KeyboardEvent): void {
@@ -387,8 +423,10 @@
       onLogout={handleLogout}
       onNavigate={navigate}
       onSearch={openSearch}
+      onToggleTodoRail={toggleTodoRail}
       refreshToken={taskRefreshToken}
       {session}
+      {todoRailOpen}
     >
       {#if route === 'tasks'}
         {#await import('./lib/pages/TasksPage.svelte')}
@@ -402,7 +440,12 @@
         {#await import('./lib/pages/LibraryPage.svelte')}
           {@render openingPage()}
         {:then { default: LibraryPage }}
-          <LibraryPage onImmersiveChange={(open) => (immersive = open)} {session} />
+          <LibraryPage
+            focusItemUid={libraryFocusUid}
+            onFocusItemHandled={() => (libraryFocusUid = null)}
+            onImmersiveChange={(open) => (immersive = open)}
+            {session}
+          />
         {:catch}
           {@render pageUnavailable()}
         {/await}
@@ -429,7 +472,23 @@
           {@render openingPage()}
         {:then { default: NotesPage }}
           {#key memoView}
-            <NotesPage listView={memoView} onOpenMemo={openMemo} {focusComposerOnOpen} {session} />
+            <NotesPage listView={memoView} onOpenMemo={openMemo} {focusComposerOnOpen} {session}>
+              {#snippet headerActions()}
+                <Button
+                  aria-controls="todo-panel"
+                  aria-expanded={todoRailOpen}
+                  aria-label={todoRailOpen ? $t('Hide Todo panel') : $t('Show Todo panel')}
+                  class="hidden min-[1200px]:inline-flex"
+                  onclick={toggleTodoRail}
+                  size="sm"
+                  title={todoRailOpen ? $t('Hide Todo panel') : $t('Show Todo panel')}
+                  variant={todoRailOpen ? 'secondary' : 'outline'}
+                >
+                  <PanelRight data-icon="inline-start" aria-hidden="true" />
+                  {$t('Todo')}
+                </Button>
+              {/snippet}
+            </NotesPage>
           {/key}
         {:catch}
           {@render pageUnavailable()}
@@ -442,10 +501,19 @@
 {/if}
 
 {#if authStatus === 'authenticated' && session}
-  <MemoSearchDialog
+  <CommandPalette
     bind:open={searchOpen}
+    currentRoute={route === 'memo' || route === 'memo-editor' || route === 'login'
+      ? 'notes'
+      : route}
+    onNavigate={(next) => navigate(next)}
+    onNewMemo={openNewMemoFromPalette}
+    onOpenLibraryItem={openLibraryItemFromPalette}
     onOpenMemo={openSearchResult}
+    onToggleTodoPanel={route === 'notes' ? toggleTodoRail : undefined}
     timeZone={session.workspace.timezone}
+    todoPanelAvailable={route === 'notes'}
+    todoPanelOpen={todoRailOpen}
   />
 {/if}
 

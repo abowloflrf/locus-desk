@@ -3,8 +3,8 @@
     min-width: 0;
     color: var(--foreground);
     overflow-wrap: anywhere;
-    font-size: 15px;
-    line-height: 24px;
+    font-size: 14px;
+    line-height: 22px;
   }
 
   .prose-content > :first-child {
@@ -24,16 +24,16 @@
   }
 
   .prose-content h1 {
-    font-size: 21px;
+    font-size: 19px;
   }
 
   .prose-content h2 {
-    font-size: 18px;
+    font-size: 16px;
   }
 
   .prose-content h3,
   .prose-content h4 {
-    font-size: var(--text-base);
+    font-size: 14px;
   }
 
   .prose-content p,
@@ -90,7 +90,7 @@
   }
 
   .prose-content blockquote {
-    padding-left: 16px;
+    padding-left: 12px;
     color: var(--muted-foreground);
     border-left: 2px solid var(--primary);
   }
@@ -105,15 +105,15 @@
 
   .prose-content pre {
     max-width: 100%;
-    padding: 12px 16px;
+    padding: 10px 14px;
     overflow-x: auto;
     color: var(--code-foreground);
     background: var(--code-background);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     font-family: var(--prose-font-mono, var(--font-mono));
-    font-size: 13px;
-    line-height: 1.55;
+    font-size: 12.5px;
+    line-height: 1.5;
   }
 
   .markdown-content pre {
@@ -157,7 +157,7 @@
 
   .prose-content th,
   .prose-content td {
-    padding: 8px 12px;
+    padding: 6px 10px;
     border: 1px solid var(--border);
     text-align: left;
     vertical-align: top;

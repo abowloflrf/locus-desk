@@ -5,37 +5,58 @@
 @import './styles/layout.css';
 @import './styles/states.css';
 @import './styles/prose.css';
-@import './styles/controls.css';
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark {
+  &:where(:root:has(> head > meta[name='color-scheme'][content='dark']) *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not(:has(> head > meta[name='color-scheme'][content='light'])) *) {
+      @slot;
+    }
+  }
+}
 
 :root {
-  color-scheme: light;
-  --background: oklch(1 0 0);
-  --sidebar: var(--background);
-  --foreground: oklch(0.205 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.205 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.205 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.965 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.965 0 0);
-  --muted-foreground: oklch(0.47 0 0);
-  --accent: oklch(0.93 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.5 0.19 27);
-  --warning: oklch(0.48 0.1 70);
-  --success: oklch(0.45 0.12 150);
-  --priority-high: oklch(0.55 0.2 25);
-  --translation-underline: oklch(0.72 0.09 235);
-  --border: oklch(0.9 0 0);
-  --input: oklch(0.84 0 0);
-  --ring: oklch(0.35 0 0);
-  --radius: 0.75rem;
+  color-scheme: light dark;
+
+  &:has(> head > meta[name='color-scheme'][content='dark']) {
+    color-scheme: dark;
+  }
+
+  &:has(> head > meta[name='color-scheme'][content='light']) {
+    color-scheme: light;
+  }
+
+  /* 3-tier neutral grayscale surfaces: sidebar < canvas < elevated card/popover */
+  --background: light-dark(oklch(0.985 0 0), oklch(0.145 0 0));
+  --sidebar: light-dark(oklch(0.966 0 0), oklch(0.125 0 0));
+  --foreground: light-dark(oklch(0.185 0 0), oklch(0.94 0 0));
+  --card: light-dark(oklch(1 0 0), oklch(0.182 0 0));
+  --card-foreground: var(--foreground);
+  --popover: light-dark(oklch(1 0 0), oklch(0.2 0 0));
+  --popover-foreground: var(--foreground);
+  --primary: light-dark(oklch(0.205 0 0), oklch(0.94 0 0));
+  --primary-foreground: light-dark(oklch(1 0 0), oklch(0.145 0 0));
+  --secondary: light-dark(oklch(0.944 0 0), oklch(0.228 0 0));
+  --secondary-foreground: var(--foreground);
+  --muted: light-dark(oklch(0.944 0 0), oklch(0.228 0 0));
+  --muted-foreground: light-dark(oklch(0.46 0 0), oklch(0.68 0 0));
+  --accent: light-dark(oklch(0.916 0 0), oklch(0.268 0 0));
+  --accent-foreground: var(--foreground);
+  --destructive: light-dark(oklch(0.5 0.19 27), oklch(0.68 0.18 25));
+  --warning: light-dark(oklch(0.48 0.12 70), oklch(0.75 0.14 75));
+  --success: light-dark(oklch(0.45 0.12 150), oklch(0.72 0.14 150));
+  --priority-high: light-dark(oklch(0.55 0.2 25), oklch(0.7 0.19 25));
+  --translation-underline: light-dark(oklch(0.72 0.09 235), oklch(0.62 0.1 235));
+  --border: light-dark(oklch(0.895 0 0), oklch(0.275 0 0));
+  --input: light-dark(oklch(0.835 0 0), oklch(0.34 0 0));
+  --ring: light-dark(oklch(0.35 0 0), oklch(0.72 0 0));
+  --scrollbar-thumb: light-dark(oklch(0.74 0 0), oklch(0.36 0 0));
+  --radius: 0.5rem;
   --page-width: 920px;
+
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 @media (max-width: 767px) {
@@ -71,15 +92,16 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --color-sidebar: var(--sidebar);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
   --radius-sm: 0.25rem;
-  --radius-md: 0.5rem;
+  --radius-md: 0.375rem;
   --radius-lg: var(--radius);
-  --radius-xl: var(--radius);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-xl: 0.625rem;
+  --radius-2xl: calc(var(--radius) * 1.6);
+  --radius-3xl: calc(var(--radius) * 2);
+  --radius-4xl: calc(var(--radius) * 2.5);
 }
 
 @layer base {

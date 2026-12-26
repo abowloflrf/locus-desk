@@ -113,7 +113,7 @@
   <div class="inline-form-actions mt-2">
     {#if onFocusEdit}
       <Button
-        class="mr-auto min-h-11 md:min-h-0 pointer-coarse:min-h-11"
+        class="mr-auto"
         disabled={saving}
         href={pathForMemoEditor(note?.uid)}
         onclick={(event) => {
@@ -138,7 +138,6 @@
       >
     {/if}
     <Button
-      class={expanded ? 'min-h-11 md:min-h-0 pointer-coarse:min-h-11' : undefined}
       disabled={saving || !draft.trim()}
       onclick={() => void save()}
     >

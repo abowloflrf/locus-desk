@@ -321,10 +321,10 @@
   .task-row {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 8px;
     min-width: 0;
-    min-height: 56px;
-    padding: 8px 12px;
+    min-height: 36px;
+    padding: 4px 8px;
     border-radius: var(--radius-md);
     transition: background-color 150ms ease;
   }
@@ -335,8 +335,8 @@
   }
   .task-check {
     display: grid;
-    flex: 0 0 24px;
-    min-height: 32px;
+    flex: 0 0 20px;
+    min-height: 24px;
     place-items: center;
   }
   .task-copy {
@@ -346,13 +346,13 @@
   .task-title-button {
     display: block;
     width: 100%;
-    min-height: 36px;
-    padding: 4px 0;
+    min-height: 28px;
+    padding: 2px 0;
     border: 0;
     background: transparent;
     color: inherit;
-    font-size: 15px;
-    line-height: 24px;
+    font-size: 13px;
+    line-height: 20px;
     text-align: left;
     overflow-wrap: anywhere;
     cursor: text;
@@ -400,8 +400,8 @@
   }
   .task-row-todo {
     gap: 4px;
-    min-height: 48px;
-    padding: 4px;
+    min-height: 32px;
+    padding: 2px 4px;
     flex-wrap: wrap;
   }
   .task-row-todo .task-title-button {
@@ -422,23 +422,23 @@
   @media (max-width: 767px) {
     .task-row {
       display: grid;
-      grid-template-columns: 44px minmax(0, 1fr) auto 44px 44px;
+      grid-template-columns: 28px minmax(0, 1fr) auto 28px 28px;
       gap: 0 4px;
-      min-height: 44px;
-      padding: 0 4px;
+      min-height: 36px;
+      padding: 2px 4px;
     }
     .task-check {
       grid-column: 1;
       grid-row: 1;
-      min-height: 44px;
+      min-height: 28px;
     }
     .task-copy {
       grid-column: 2;
       grid-row: 1;
     }
     .task-title-button {
-      min-height: 44px;
-      font-size: var(--text-base);
+      min-height: 28px;
+      font-size: 13px;
     }
     .task-priority {
       grid-column: 3;

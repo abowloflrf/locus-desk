@@ -109,7 +109,7 @@
     margin: 0;
     color: var(--muted-foreground);
     font-size: 12px;
-    font-weight: 650;
+    font-weight: 600;
     letter-spacing: 0.015em;
   }
 

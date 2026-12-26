@@ -1,13 +1,12 @@
 <script lang="ts">
   import { getLocale } from '$lib/locale';
 
-  import Columns2 from '@lucide/svelte/icons/columns-2';
-  import ListChecks from '@lucide/svelte/icons/list-checks';
+  import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
   import ListTodo from '@lucide/svelte/icons/list-todo';
   import LogOut from '@lucide/svelte/icons/log-out';
-  import PanelLeft from '@lucide/svelte/icons/panel-left';
+  import PanelRightClose from '@lucide/svelte/icons/panel-right-close';
   import Search from '@lucide/svelte/icons/search';
-  import { onMount, tick, type Snippet } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
 
   import type { SessionInfo } from '../api/types';
   import { routeLabel, type ProtectedRoute } from '../routes';
@@ -16,7 +15,6 @@
   import * as Alert from './ui/alert';
   import { Button } from './ui/button';
   import * as Sheet from './ui/sheet';
-  import * as ToggleGroup from './ui/toggle-group';
 
   const { t } = getLocale();
 
@@ -24,6 +22,8 @@
     current,
     mainContent = $bindable(),
     immersive = false,
+    todoRailOpen = true,
+    onToggleTodoRail,
     session,
     refreshToken = 0,
     children,
@@ -36,6 +36,8 @@
     current: ProtectedRoute;
     mainContent?: HTMLElement;
     immersive?: boolean;
+    todoRailOpen?: boolean;
+    onToggleTodoRail?: () => void;
     session: SessionInfo;
     refreshToken?: number;
     children: Snippet;
@@ -46,29 +48,31 @@
     onDismissNotice: () => void;
   } = $props();
 
-  type WorkspaceLayout = 'notes' | 'split' | 'todo';
-
   let compact = $state(false);
   let mobile = $state(false);
   let sidebarCollapsed = $state(window.localStorage.getItem('locus:sidebar-collapsed') === 'true');
-  let todoOpen = $state(false);
+  let todoDrawerOpen = $state(false);
   let topbarHidden = $state(false);
   let topbarScrolled = $state(false);
-  let workspaceLayout = $state<WorkspaceLayout>('split');
   let todoButton = $state<HTMLButtonElement | null>(null);
   let lastScrollTop = 0;
   let scrollDelta = 0;
+
+  const hasDesktopTodoRail = $derived(current === 'notes' && !compact);
+  const showDesktopTodoRail = $derived(hasDesktopTodoRail && todoRailOpen);
+  const hasCompactTodoDrawer = $derived(compact && !mobile && current !== 'tasks');
 
   onMount(() => {
     const compactMedia = window.matchMedia('(max-width: 1199px)');
     const mobileMedia = window.matchMedia('(max-width: 767px)');
     const updateCompact = () => {
       compact = compactMedia.matches;
-      if (!compact) todoOpen = false;
+      if (!compact) todoDrawerOpen = false;
     };
     const updateMobile = () => {
       mobile = mobileMedia.matches;
       if (!mobile) topbarHidden = false;
+      else todoDrawerOpen = false;
     };
     updateCompact();
     updateMobile();
@@ -82,23 +86,18 @@
 
   $effect(() => {
     current;
-    todoOpen = false;
+    todoDrawerOpen = false;
     topbarHidden = false;
     lastScrollTop = 0;
     scrollDelta = 0;
-    if (mobile && current === 'home') queueMicrotask(() => onNavigate('notes', true));
   });
 
-  async function openTodo(): Promise<void> {
-    if (current !== 'home') {
-      onNavigate('home');
-      await tick();
-    }
-    todoOpen = true;
+  function openTodoDrawer(): void {
+    todoDrawerOpen = true;
   }
 
-  function handleTodoOpenChange(open: boolean): void {
-    todoOpen = open;
+  function handleTodoDrawerOpenChange(open: boolean): void {
+    todoDrawerOpen = open;
     if (!open) requestAnimationFrame(() => todoButton?.focus());
   }
 
@@ -134,18 +133,14 @@
 </script>
 
 <div class:immersive class:sidebar-collapsed={sidebarCollapsed} class="app-shell">
-  <a
-    class="skip-link"
-    href={!compact && current === 'home' && workspaceLayout === 'todo'
-      ? '#todo-panel'
-      : '#main-content'}
-    inert={compact && todoOpen}>{$t('Skip to content')}</a
+  <a class="skip-link" href="#main-content" inert={compact && todoDrawerOpen}
+    >{$t('Skip to content')}</a
   >
   {#if notice}
     <Alert.Root
       class="global-notice fixed top-[calc(1rem+env(safe-area-inset-top))] right-[calc(1rem+env(safe-area-inset-right))] z-90 flex w-auto max-w-[min(27.5rem,calc(100vw-2rem))] items-center gap-4 shadow-none"
-      hidden={(compact && todoOpen) || immersive}
-      inert={(compact && todoOpen) || immersive ? true : undefined}
+      hidden={(compact && todoDrawerOpen) || immersive}
+      inert={(compact && todoDrawerOpen) || immersive ? true : undefined}
       variant="destructive"
     >
       <Alert.Description>{notice}</Alert.Description>
@@ -155,7 +150,7 @@
     </Alert.Root>
   {/if}
   <Sidebar
-    blocked={(compact && todoOpen) || immersive}
+    blocked={(compact && todoDrawerOpen) || immersive}
     collapsed={sidebarCollapsed}
     {compact}
     {current}
@@ -165,57 +160,17 @@
     {onSearch}
     onToggleCollapsed={toggleSidebar}
     {session}
-    {todoOpen}
+    todoOpen={todoDrawerOpen}
   />
 
   <div
-    class:has-workspace-layout={current === 'home'}
-    class:layout-notes={current === 'home' && workspaceLayout === 'notes'}
-    class:layout-split={current === 'home' && workspaceLayout === 'split'}
-    class:layout-todo={current === 'home' && workspaceLayout === 'todo'}
+    class:has-todo-rail={hasDesktopTodoRail}
+    class:todo-rail-open={showDesktopTodoRail}
     class="workspace-stage"
   >
-    {#if current === 'home' && !compact}
-      <header class="workspace-toolbar">
-        <span>{$t('Workspace')}</span>
-        <ToggleGroup.Root
-          aria-label={$t('Workspace layout')}
-          bind:value={
-            () => workspaceLayout,
-            (value) => {
-              if (value) workspaceLayout = value as WorkspaceLayout;
-            }
-          }
-          class="shrink-0"
-          size="sm"
-          spacing={1}
-          type="single"
-          variant="segmented"
-        >
-          <ToggleGroup.Item
-            aria-label={$t('Show Memos only')}
-            title={$t('Memos only')}
-            value="notes"
-          >
-            <PanelLeft />
-          </ToggleGroup.Item>
-          <ToggleGroup.Item
-            aria-label={$t('Show Memos and Todo')}
-            title={$t('Memos and Todo')}
-            value="split"
-          >
-            <Columns2 />
-          </ToggleGroup.Item>
-          <ToggleGroup.Item aria-label={$t('Show Todo only')} title={$t('Todo only')} value="todo">
-            <ListChecks />
-          </ToggleGroup.Item>
-        </ToggleGroup.Root>
-      </header>
-    {/if}
     <div
       class="workspace-column"
-      inert={(compact && todoOpen) ||
-        (!compact && current === 'home' && workspaceLayout === 'todo')}
+      inert={compact && todoDrawerOpen}
       onscroll={handleWorkspaceScroll}
     >
       <header
@@ -224,22 +179,24 @@
         class="compact-topbar"
       >
         <a
-          href={mobile ? '/notes' : '/'}
+          href="/notes"
           onclick={(event) => {
             event.preventDefault();
-            onNavigate(mobile ? 'notes' : 'home');
+            onNavigate('notes');
           }}>Locus</a
         >
         <span>{$t(routeLabel[current])}</span>
         <div class="compact-topbar-actions">
-          {#if current === 'home' && !mobile}
+          {#if hasCompactTodoDrawer}
             <Button
               bind:ref={todoButton}
               aria-controls="todo-panel"
-              aria-expanded={todoOpen}
+              aria-expanded={todoDrawerOpen}
               class="todo-trigger"
-              onclick={() => void openTodo()}
+              onclick={openTodoDrawer}
+              size="sm"
               type="button"
+              variant="outline"
             >
               <ListTodo data-icon="inline-start" />
               {$t('Todo')}
@@ -247,11 +204,11 @@
           {/if}
           {#if onSearch}
             <Button
-              aria-label={$t('Search memos')}
+              aria-label={$t('Search or jump to…')}
               class="hidden max-[767px]:inline-flex"
               onclick={onSearch}
               size="icon"
-              title={$t('Search memos')}
+              title={$t('Search or jump to…')}
               type="button"
               variant="ghost"
             >
@@ -276,17 +233,45 @@
       </main>
     </div>
 
-    {#if current === 'home' && !compact}
+    {#if hasDesktopTodoRail}
       <aside
-        aria-hidden={workspaceLayout === 'notes'}
+        aria-hidden={!showDesktopTodoRail}
         aria-label={$t('Todo tasks')}
         class="todo-rail"
         id="todo-panel"
-        inert={workspaceLayout === 'notes'}
+        inert={!showDesktopTodoRail}
         tabindex="-1"
       >
+        <header class="todo-rail-header">
+          <h2 class="todo-rail-title">{$t('Todo')}</h2>
+          <div class="todo-rail-actions">
+            <Button
+              aria-label={$t('Open all tasks')}
+              href="/tasks"
+              onclick={(event) => {
+                event.preventDefault();
+                onNavigate('tasks');
+              }}
+              size="icon-sm"
+              title={$t('Open all tasks')}
+              variant="ghost"
+            >
+              <ArrowUpRight aria-hidden="true" />
+            </Button>
+            {#if onToggleTodoRail}
+              <Button
+                aria-label={$t('Hide Todo panel')}
+                onclick={onToggleTodoRail}
+                size="icon-sm"
+                title={$t('Hide Todo panel')}
+                variant="ghost"
+              >
+                <PanelRightClose aria-hidden="true" />
+              </Button>
+            {/if}
+          </div>
+        </header>
         <div class="todo-content">
-          <h2 class="sr-only">{$t('Todo')}</h2>
           <TaskBoard mode="todo" {refreshToken} today={session.workspace.today} />
         </div>
       </aside>
@@ -294,14 +279,31 @@
   </div>
 </div>
 
-{#if compact && !mobile && current === 'home'}
-  <Sheet.Root bind:open={todoOpen} onOpenChange={handleTodoOpenChange}>
+{#if hasCompactTodoDrawer}
+  <Sheet.Root bind:open={todoDrawerOpen} onOpenChange={handleTodoDrawerOpenChange}>
     <Sheet.Content
-      class="w-full max-w-[24.375rem] overflow-y-auto p-6 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:max-w-sm"
+      class="w-full max-w-[22rem] overflow-y-auto p-4 pb-[calc(4rem+env(safe-area-inset-bottom))] sm:max-w-sm"
+      id="todo-panel"
     >
-      <Sheet.Header class="sr-only">
+      <Sheet.Header class="mb-2 flex-row items-center justify-between pr-8">
         <Sheet.Title>{$t('Todo')}</Sheet.Title>
-        <Sheet.Description>{$t('Review and manage your current tasks.')}</Sheet.Description>
+        <Sheet.Description class="sr-only"
+          >{$t('Review and manage your current tasks.')}</Sheet.Description
+        >
+        <Button
+          aria-label={$t('Open all tasks')}
+          href="/tasks"
+          onclick={(event) => {
+            event.preventDefault();
+            todoDrawerOpen = false;
+            onNavigate('tasks');
+          }}
+          size="sm"
+          variant="ghost"
+        >
+          {$t('Open all tasks')}
+          <ArrowUpRight data-icon="inline-end" aria-hidden="true" />
+        </Button>
       </Sheet.Header>
       <TaskBoard mode="todo" {refreshToken} today={session.workspace.today} />
     </Sheet.Content>
@@ -317,8 +319,9 @@
     display: grid;
     height: 100%;
     min-height: 0;
-    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-columns: 220px minmax(0, 1fr);
     overflow: hidden;
+    background: var(--background);
   }
 
   .app-shell.sidebar-collapsed {
@@ -335,7 +338,7 @@
     background: var(--foreground);
     border-radius: var(--radius-md);
     font-size: 13px;
-    font-weight: 650;
+    font-weight: 600;
     transform: translateY(calc(-100% - 20px));
     transition: transform 120ms ease;
   }
@@ -353,32 +356,12 @@
     overflow: hidden;
   }
 
-  .workspace-toolbar {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 8px 24px;
-    font-size: 14px;
-    font-weight: 600;
-  }
-
-  .workspace-toolbar :global([data-state='on'] svg) {
-    stroke-width: 2.5;
-  }
-
   .workspace-column {
     min-width: 0;
     min-height: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    scrollbar-width: none;
-  }
-
-  .workspace-column::-webkit-scrollbar,
-  .todo-rail::-webkit-scrollbar {
-    display: none;
+    scrollbar-width: thin;
   }
 
   .workspace-main {
@@ -407,12 +390,37 @@
     min-width: 0;
     height: 100%;
     flex-direction: column;
-    padding: 20px 16px 32px;
+    padding: 14px 12px 24px;
     overflow-x: hidden;
     overflow-y: auto;
     background: var(--card);
     border-left: 1px solid var(--border);
-    scrollbar-width: none;
+    scrollbar-width: thin;
+  }
+
+  .todo-rail-header {
+    display: flex;
+    min-height: 30px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+    padding-inline: 4px;
+  }
+
+  .todo-rail-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--foreground);
+  }
+
+  .todo-rail-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--muted-foreground);
   }
 
   .todo-content {
@@ -421,69 +429,46 @@
   }
 
   @media (min-width: 1200px) {
-    .workspace-stage.has-workspace-layout {
-      grid-template-rows: auto minmax(0, 1fr);
-      grid-template-columns: calc(100% - 320px) 320px;
+    .workspace-stage.has-todo-rail {
+      grid-template-columns: minmax(0, 1fr) 0px;
     }
 
-    .workspace-stage.layout-notes {
-      grid-template-columns: 100% 0%;
+    .workspace-stage.has-todo-rail.todo-rail-open {
+      grid-template-columns: minmax(0, 1fr) 336px;
     }
 
-    .workspace-stage.layout-todo {
-      grid-template-columns: 0% 100%;
+    .workspace-stage.has-todo-rail .todo-rail {
+      opacity: 0;
+      padding-inline: 0;
+      border-left-color: transparent;
+      pointer-events: none;
+      transform: translateX(12px);
+      visibility: hidden;
+      transition:
+        opacity 140ms ease,
+        transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+        border-color 140ms ease,
+        visibility 180ms step-end;
     }
 
-    .workspace-stage.has-workspace-layout .workspace-column,
-    .workspace-stage.has-workspace-layout .todo-rail {
+    .workspace-stage.has-todo-rail.todo-rail-open .todo-rail {
       opacity: 1;
+      padding-inline: 12px;
+      border-left-color: var(--border);
+      pointer-events: auto;
       transform: translateX(0);
       visibility: visible;
       transition:
         opacity 160ms ease,
-        transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+        transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
         border-color 160ms ease,
         visibility 0ms step-start;
-    }
-
-    .workspace-stage.layout-notes .todo-rail {
-      padding-right: 0;
-      padding-left: 0;
-      border-left-color: transparent;
-      opacity: 0;
-      pointer-events: none;
-      transform: translateX(16px);
-      visibility: hidden;
-      transition:
-        opacity 140ms ease,
-        transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
-        border-color 160ms ease,
-        visibility 200ms step-end;
-    }
-
-    .workspace-stage.layout-todo .workspace-column {
-      opacity: 0;
-      pointer-events: none;
-      transform: translateX(-16px);
-      visibility: hidden;
-      transition:
-        opacity 140ms ease,
-        transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
-        visibility 200ms step-end;
-    }
-
-    .workspace-stage.layout-todo .todo-rail {
-      border-left-color: transparent;
-    }
-
-    .workspace-stage.layout-todo .todo-content {
-      width: min(100%, 720px);
-      margin-inline: auto;
     }
   }
 
   @media (min-width: 1200px) and (prefers-reduced-motion: no-preference) {
-    .app-shell {
+    .app-shell,
+    .workspace-stage.has-todo-rail {
       transition: grid-template-columns 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
     }
   }
@@ -508,11 +493,11 @@
       top: 0;
       z-index: 15;
       display: grid;
-      min-height: calc(56px + env(safe-area-inset-top));
+      min-height: calc(52px + env(safe-area-inset-top));
       grid-template-columns: 1fr auto 1fr;
       align-items: center;
-      padding: calc(8px + env(safe-area-inset-top)) 20px 8px;
-      background: var(--background);
+      padding: calc(6px + env(safe-area-inset-top)) 20px 6px;
+      background: var(--sidebar);
       border-bottom: 1px solid var(--border);
       transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
       will-change: transform;
@@ -520,12 +505,13 @@
 
     .compact-topbar > a {
       justify-self: start;
-      font-weight: 680;
+      font-weight: 600;
+      letter-spacing: -0.02em;
     }
 
     .compact-topbar > span {
-      font-size: 16px;
-      font-weight: 700;
+      font-size: 15px;
+      font-weight: 600;
     }
 
     .compact-topbar > :last-child {
@@ -548,6 +534,7 @@
       padding-bottom: 0;
       padding-right: calc(16px + env(safe-area-inset-right));
       padding-left: calc(16px + env(safe-area-inset-left));
+      background: var(--background);
     }
 
     .compact-topbar:not(.topbar-scrolled) {
@@ -564,14 +551,11 @@
 
     .compact-topbar > a {
       display: inline-flex;
-      min-width: 44px;
-      min-height: 44px;
       align-items: center;
     }
 
     .compact-topbar-actions :global(button) {
-      min-width: 44px;
-      min-height: 44px;
+      min-width: 0;
     }
 
     .workspace-column {
@@ -598,8 +582,7 @@
   @media (prefers-reduced-motion: reduce) {
     .skip-link,
     .compact-topbar,
-    .workspace-stage.has-workspace-layout .workspace-column,
-    .workspace-stage.has-workspace-layout .todo-rail {
+    .workspace-stage.has-todo-rail .todo-rail {
       transition-duration: 0.01ms;
     }
   }

@@ -106,7 +106,7 @@
   </Popover.Trigger>
   <Popover.Content
     align="end"
-    class="task-properties max-h-[var(--bits-popover-content-available-height)] w-[min(304px,calc(100vw-2rem))] overflow-y-auto overscroll-contain"
+    class="task-properties max-h-[var(--bits-popover-content-available-height)] w-[min(240px,calc(100vw-2rem))] overflow-y-auto overscroll-contain"
     aria-label={$t('Task properties')}
     data-calendar-open={calendarOpen}
     collisionPadding={4}
@@ -155,19 +155,19 @@
             value="today"
             aria-label={$t('Today')}
             title={$t('Today')}
-            class="size-11 p-0"><Sun /></ToggleGroup.Item
+            class="size-8 p-0"><Sun /></ToggleGroup.Item
           >
           <ToggleGroup.Item
             value="tomorrow"
             aria-label={$t('Tomorrow')}
             title={$t('Tomorrow')}
-            class="size-11 p-0"><Sunrise /></ToggleGroup.Item
+            class="size-8 p-0"><Sunrise /></ToggleGroup.Item
           >
           <ToggleGroup.Item
             value="thisWeek"
             aria-label={$t('This week')}
             title={$t('This week · Sunday, {date}', { date: shortcuts.thisWeek })}
-            class="size-11 p-0"><CalendarRange /></ToggleGroup.Item
+            class="size-8 p-0"><CalendarRange /></ToggleGroup.Item
           >
         </ToggleGroup.Root>
         <Button
@@ -175,7 +175,6 @@
           {disabled}
           variant="ghost"
           size="icon"
-          class="size-11"
           aria-label={$t('Choose date')}
           title={$t('Choose date')}
           onclick={() => (calendarOpen = true)}><CalendarDays /></Button
@@ -183,7 +182,6 @@
         <Button
           variant="ghost"
           size="icon"
-          class="size-11"
           {disabled}
           aria-label={$t('No date')}
           title={$t('No date')}
@@ -195,7 +193,6 @@
         type="single"
         variant="priority"
         spacing={1}
-        class="mt-2"
         aria-label={$t('Task priority')}
         bind:value={
           () => String(priority),
@@ -209,14 +206,14 @@
           value="0"
           aria-label={$t('No priority')}
           title={$t('No priority')}
-          class="size-11 p-0"><Flag /></ToggleGroup.Item
+          class="size-8 p-0"><Flag /></ToggleGroup.Item
         >
         <ToggleGroup.Item
           value="1"
           aria-label={$t('High priority')}
           title={$t('High priority')}
           data-priority="high"
-          class="size-11 p-0"><Flag fill="currentColor" /></ToggleGroup.Item
+          class="size-8 p-0"><Flag fill="currentColor" /></ToggleGroup.Item
         >
       </ToggleGroup.Root>
     {/if}

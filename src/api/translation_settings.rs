@@ -203,8 +203,14 @@ async fn prepare_settings(
 ) -> AppResult<Settings> {
     let base_url = validate_base_url(&input.base_url)?;
     let model = validate_model(&input.model)?;
-    let api_key =
-        resolve_api_key(pool, workspace_id, user_id, &base_url, input.api_key.as_deref()).await?;
+    let api_key = resolve_api_key(
+        pool,
+        workspace_id,
+        user_id,
+        &base_url,
+        input.api_key.as_deref(),
+    )
+    .await?;
     if !(1..=MAX_CONCURRENCY).contains(&input.max_concurrency) {
         return Err(AppError::validation(format!(
             "Max concurrency must be between 1 and {MAX_CONCURRENCY}."

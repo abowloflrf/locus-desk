@@ -639,11 +639,19 @@ describe('LibraryPage', () => {
         return button!;
       });
       select.click();
-      const refresh = await vi.waitFor(() => {
+      const moreActions = await vi.waitFor(() => {
         expect(target.querySelector('.library-reader.preview')).not.toBeNull();
-        const button = target.querySelector<HTMLButtonElement>('[aria-label="Refresh article"]');
+        const button = target.querySelector<HTMLButtonElement>(
+          '[aria-label="More article actions"]',
+        );
         expect(button).not.toBeNull();
         return button!;
+      });
+      moreActions.click();
+      const refresh = await vi.waitFor(() => {
+        const menuItem = document.body.querySelector<HTMLElement>('[aria-label="Refresh article"]');
+        expect(menuItem).not.toBeNull();
+        return menuItem!;
       });
       refresh.click();
 
