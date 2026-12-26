@@ -132,7 +132,7 @@
   }
 </script>
 
-<div class:immersive class:sidebar-collapsed={sidebarCollapsed} class="app-shell">
+<div class={['app-shell', { immersive, 'sidebar-collapsed': sidebarCollapsed }]}>
   <a class="skip-link" href="#main-content" inert={compact && todoDrawerOpen}
     >{$t('Skip to content')}</a
   >
@@ -164,9 +164,10 @@
   />
 
   <div
-    class:has-todo-rail={hasDesktopTodoRail}
-    class:todo-rail-open={showDesktopTodoRail}
-    class="workspace-stage"
+    class={[
+      'workspace-stage',
+      { 'has-todo-rail': hasDesktopTodoRail, 'todo-rail-open': showDesktopTodoRail },
+    ]}
   >
     <div
       class="workspace-column"
@@ -174,9 +175,10 @@
       onscroll={handleWorkspaceScroll}
     >
       <header
-        class:topbar-hidden={topbarHidden}
-        class:topbar-scrolled={topbarScrolled}
-        class="compact-topbar"
+        class={[
+          'compact-topbar',
+          { 'topbar-hidden': topbarHidden, 'topbar-scrolled': topbarScrolled },
+        ]}
       >
         <a
           href="/notes"

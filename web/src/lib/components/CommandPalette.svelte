@@ -550,7 +550,7 @@
             <h3 class="palette-section-title">{$t('Quick actions')}</h3>
             <ul class="palette-list">
               {#each quickActions as entry (entry.id)}
-                {@const Icon = entry.icon}
+                {const Icon = $derived(entry.icon)}
                 <li>
                   <button
                     class="palette-row"
@@ -572,7 +572,7 @@
           <h3 class="palette-section-title">{$t('Go to')}</h3>
           <ul class="palette-list">
             {#each navigationCommands as entry (entry.id)}
-              {@const Icon = entry.icon}
+              {const Icon = $derived(entry.icon)}
               <li>
                 <a
                   class="palette-row"
@@ -615,7 +615,7 @@
             <h3 class="palette-section-title">{$t('Quick actions')}</h3>
             <ul class="palette-list">
               {#each matchedCommands as entry (entry.id)}
-                {@const Icon = entry.icon}
+                {const Icon = $derived(entry.icon)}
                 <li>
                   {#if entry.href}
                     <a

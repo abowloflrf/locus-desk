@@ -583,8 +583,7 @@
     busy}
   aria-labelledby="library-reader-title"
   bind:this={readerRoot}
-  class:preview={mode === 'preview'}
-  class="library-reader"
+  class={['library-reader', { preview: mode === 'preview' }]}
   data-reader-font={readerPreferences.fontPreset}
   data-reader-line-height={readerPreferences.lineHeight}
   data-reader-size={readerPreferences.fontSize}
@@ -593,8 +592,7 @@
 >
   <header
     bind:this={readerToolbar}
-    class:toolbar-hidden={toolbarHidden}
-    class="reader-toolbar"
+    class={['reader-toolbar', { 'toolbar-hidden': toolbarHidden }]}
     onfocusin={handleToolbarFocusIn}
     onfocusout={handleToolbarFocusOut}
   >
@@ -714,7 +712,7 @@
     </div>
   </header>
 
-  <div class="reader-layout" class:has-outline={showOutline}>
+  <div class={['reader-layout', { 'has-outline': showOutline }]}>
     <div class="reader-column">
       <header class="reader-heading">
         <p class="reader-source">{item.siteName || sourceHostname() || $t('Saved article')}</p>

@@ -197,8 +197,7 @@
 {#snippet triggerContents()}
   <span class="toc-mobile"><List size={18} />{$t('Contents')}</span>
   <span
-    class="toc-markers"
-    class:previewing={previewId !== null}
+    class={['toc-markers', { previewing: previewId !== null }]}
     style={`--toc-count: ${headings.length}`}
     aria-hidden="true"
     bind:this={markers}
@@ -206,9 +205,11 @@
     {#each headings as heading (heading.id)}
       <span
         data-heading-id={heading.id}
-        class:subsection={heading.depth === 3}
-        class:current={activeId === heading.id}
-        class:previewed={previewId === heading.id}
+        class={{
+          subsection: heading.depth === 3,
+          current: activeId === heading.id,
+          previewed: previewId === heading.id,
+        }}
       ></span>
     {/each}
   </span>
@@ -227,13 +228,13 @@
         <ArrowUp />
       </Button>
     </div>
-    <ol class="toc-list" class:previewing={previewId !== null}>
+    <ol class={['toc-list', { previewing: previewId !== null }]}>
       {#each headings as heading (heading.id)}
         <li>
           <a
             href={`#${heading.id}`}
             aria-current={activeId === heading.id ? 'location' : undefined}
-            class:subsection={heading.depth === 3}
+            class={{ subsection: heading.depth === 3 }}
             data-preview-current={previewId === heading.id ? '' : undefined}
             onpointerenter={(event) => {
               if (event.pointerType !== 'touch' && !compactViewport) previewId = heading.id;

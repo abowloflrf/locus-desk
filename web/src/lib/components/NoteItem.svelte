@@ -66,12 +66,10 @@
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(node);
     window.addEventListener('resize', measure);
-    return {
-      destroy() {
-        cancelAnimationFrame(frame);
-        observer?.disconnect();
-        window.removeEventListener('resize', measure);
-      },
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
     };
   }
 
@@ -130,9 +128,7 @@
 
 <article
   bind:this={noteElement}
-  class:editing
-  class:note-pinned={note.pinned}
-  class="note-item list-action-row"
+  class={['note-item list-action-row', { editing, 'note-pinned': note.pinned }]}
   data-actions-open={actionsOpen}
   data-focus-uid={note.uid}
   style:min-height={editing ? `${editMinHeight}px` : undefined}
@@ -154,13 +150,12 @@
       />
     {:else}
       <div
-        class="note-preview"
-        class:collapsed={overflowing}
+        class={['note-preview', { collapsed: overflowing }]}
         id={`memo-content-${note.uid}`}
         style:--preview-height={`${previewHeight}px`}
         onfocusin={openReaderOnPreviewFocus}
       >
-        <div use:measurePreview>
+        <div {@attach measurePreview}>
           <MarkdownContent content={note.content} />
         </div>
       </div>

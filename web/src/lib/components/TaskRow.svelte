@@ -159,11 +159,15 @@
 <article
   bind:this={rowElement}
   onfocusout={saveOnLeave}
-  class="task-row list-action-row"
+  class={[
+    'task-row list-action-row',
+    {
+      'task-row-todo': mode === 'todo',
+      'task-done': task.status === 'DONE',
+      'task-selected': editing || propertiesOpen || detailsOpen,
+    },
+  ]}
   data-actions-open={propertiesOpen || detailsOpen}
-  class:task-row-todo={mode === 'todo'}
-  class:task-done={task.status === 'DONE'}
-  class:task-selected={editing || propertiesOpen || detailsOpen}
   data-focus-uid={task.uid}
   tabindex="-1"
 >

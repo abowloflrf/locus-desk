@@ -179,8 +179,8 @@
 <svelte:window onkeydown={handleKeydown} />
 
 {#snippet numericField(field: NumericFieldConfig)}
-  {@const id = field.id}
-  {@const fieldError = errors[field.key]}
+  {const id = $derived(field.id)}
+  {const fieldError = $derived(errors[field.key])}
   <Field.Field data-invalid={Boolean(fieldError)}>
     <Field.Label for={id}>{$t(field.label)}</Field.Label>
     <Input

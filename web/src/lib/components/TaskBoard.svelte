@@ -266,9 +266,7 @@
 <div
   aria-busy={loading}
   bind:this={boardElement}
-  class:full-task-board={mode === 'all'}
-  class:todo-task-board={mode === 'todo'}
-  class="task-board"
+  class={['task-board', { 'full-task-board': mode === 'all', 'todo-task-board': mode === 'todo' }]}
 >
   {#if mode === 'all'}
     <header class="page-header max-md:sr-only">

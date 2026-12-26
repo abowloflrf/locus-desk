@@ -800,8 +800,7 @@
 
 <div
   bind:this={pageElement}
-  class:detail-open={Boolean(selectedUid)}
-  class="library-page"
+  class={['library-page', { 'detail-open': Boolean(selectedUid) }]}
   hidden={Boolean(readerItem)}
   inert={Boolean(readerItem)}
 >
@@ -894,10 +893,9 @@
                       </p>
                       <div class="flex flex-wrap gap-1.5">
                         {#each availableTags as suggestedTag (suggestedTag)}
-                          {@const normalizedDraft = draftTag
-                            .trim()
-                            .replace(/^#/, '')
-                            .toLocaleLowerCase()}
+                          {const normalizedDraft = $derived(
+                            draftTag.trim().replace(/^#/, '').toLocaleLowerCase(),
+                          )}
                           <Button
                             type="button"
                             size="sm"
@@ -983,11 +981,15 @@
           <ol aria-label={$t('Library items')} class="library-list">
             {#each items as item (item.uid)}
               <li
-                class="list-action-row"
+                class={[
+                  'list-action-row',
+                  {
+                    busy: busyUids.has(item.uid),
+                    read: Boolean(item.readAt),
+                    selected: selectedUid === item.uid,
+                  },
+                ]}
                 data-actions-open={actionMenuUid === item.uid}
-                class:busy={busyUids.has(item.uid)}
-                class:read={Boolean(item.readAt)}
-                class:selected={selectedUid === item.uid}
                 data-focus-uid={item.uid}
               >
                 <button
@@ -1031,8 +1033,10 @@
                       {#if visibleProcessingLabel(item)}
                         <span aria-hidden="true">·</span>
                         <span
-                          class:failed={item.processingStatus === 'FAILED'}
-                          class="processing-state"
+                          class={[
+                            'processing-state',
+                            { failed: item.processingStatus === 'FAILED' },
+                          ]}
                         >
                           {visibleProcessingLabel(item)}
                         </span>

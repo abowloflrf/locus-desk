@@ -78,9 +78,7 @@
 </script>
 
 <aside
-  class:collapsed
-  class:todo-open={todoOpen}
-  class="sidebar"
+  class={['sidebar', { collapsed, 'todo-open': todoOpen }]}
   aria-label={$t('Main navigation')}
   inert={blocked}
 >
@@ -126,12 +124,11 @@
   <nav id="sidebar-navigation" class="primary-nav">
     {#if mobile}
       {#each mobileItems as item (item.route)}
-        {@const NavIcon = item.icon}
+        {const NavIcon = $derived(item.icon)}
         <a
           aria-current={current === item.route ? 'page' : undefined}
           aria-label={$t(routeLabel[item.route])}
-          class:active={current === item.route}
-          class="nav-item"
+          class={['nav-item', { active: current === item.route }]}
           href={pathForRoute(item.route)}
           onclick={(event) => openRoute(event, item.route)}
           title={$t(routeLabel[item.route])}
@@ -143,12 +140,11 @@
     {:else}
       <div class="nav-group">
         {#each coreItems as item (item.route)}
-          {@const NavIcon = item.icon}
+          {const NavIcon = $derived(item.icon)}
           <a
             aria-current={current === item.route ? 'page' : undefined}
             aria-label={$t(routeLabel[item.route])}
-            class:active={current === item.route}
-            class="nav-item"
+            class={['nav-item', { active: current === item.route }]}
             href={pathForRoute(item.route)}
             onclick={(event) => openRoute(event, item.route)}
             title={$t(routeLabel[item.route])}
@@ -163,12 +159,11 @@
 
       <div class="nav-group" aria-label={$t('Secondary navigation')}>
         {#each secondaryItems as item (item.route)}
-          {@const NavIcon = item.icon}
+          {const NavIcon = $derived(item.icon)}
           <a
             aria-current={current === item.route ? 'page' : undefined}
             aria-label={$t(routeLabel[item.route])}
-            class:active={current === item.route}
-            class="nav-item"
+            class={['nav-item', { active: current === item.route }]}
             href={pathForRoute(item.route)}
             onclick={(event) => openRoute(event, item.route)}
             title={$t(routeLabel[item.route])}

@@ -289,8 +289,8 @@
   });
 </script>
 
-<div class="markdown-editor" class:expanded>
-  <div aria-busy={loading} bind:this={host} class:failed={Boolean(loadError)} class="editor-mount"
+<div class={['markdown-editor', { expanded: expanded }]}>
+  <div aria-busy={loading} bind:this={host} class={['editor-mount', { failed: Boolean(loadError) }]}
   ></div>
   {#if loadError}<p class="editor-load-error" role="alert">{loadError}</p>{/if}
 </div>
