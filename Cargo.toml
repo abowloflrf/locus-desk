@@ -7,11 +7,11 @@ description = "A local-first personal notes and tasks workspace"
 license = "MIT"
 
 [dependencies]
-ammonia = "4.2.6"
+ammonia = "4.2.7"
 argon2 = "0.6.0"
 async-trait = "0.1.92"
 axum = "0.8.9"
-axum-extra = { version = "0.12.6", features = ["cookie"] }
+axum-extra = { version = "0.12.7", features = ["cookie"] }
 base64 = "0.23.1"
 chrono = { version = "0.4.46", features = ["serde"] }
 chrono-tz = "0.10.4"
@@ -27,8 +27,8 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
-thiserror = "2.0.21"
-tokio = { version = "1.54.2", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tower-http = { version = "0.7.1", features = ["compression-gzip", "request-id", "trace"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
