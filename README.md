@@ -29,7 +29,7 @@ See the [living design document](docs/rust-svelte-mvp-design.md) for the product
 
 Requirements:
 
-- Rust 1.100.0
+- Rust 1.101.0
 - Node.js 24.22.3 or newer in the 24.x line
 - pnpm 12.21.0 or newer in the 12.x line
 - GNU Make

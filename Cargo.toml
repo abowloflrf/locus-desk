@@ -2,7 +2,7 @@
 name = "locus-desk"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.97"
+rust-version = "1.101"
 description = "A local-first personal notes and tasks workspace"
 license = "MIT"
 
