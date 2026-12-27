@@ -20,6 +20,7 @@
   import { getTranslations, translateSegment, type TranslationManifest } from '../api/translations';
   import type { LibraryContentResponse, LibraryItem } from '../api/types';
   import { highlightLibraryHtml, librarySourceUrl, sanitizeLibraryHtml } from '../library-content';
+  import { pathForLibraryItem } from '../routes';
   import {
     defaultReaderPreferences,
     loadReaderPreferences,
@@ -406,8 +407,10 @@
     copyStatus = '';
   }
 
-  async function copySourceUrl(): Promise<void> {
-    const url = sourceUrl;
+  async function copySourceUrl(locus = false): Promise<void> {
+    const url = locus
+      ? new URL(pathForLibraryItem(item.uid), window.location.origin).href
+      : sourceUrl;
     if (!url) return;
     const attempt = ++copyAttempt;
     const copied = await copyTextToClipboard(url);
@@ -666,68 +669,83 @@
         <BookOpenCheck data-icon="inline-start" />
         <span class="reader-action-label">{item.readAt ? $t('Read') : $t('Mark read')}</span>
       </Button>
-      {#if sourceUrl || (onRetry && item.processingStatus === 'READY')}
-        <span class="reader-more-menu" data-copy-feedback={copyResult}>
-          <DropdownMenu.Root>
-            <DropdownMenu.Trigger>
-              {#snippet child({ props })}
-                <Button
-                  {...props}
-                  aria-label={$t('More article actions')}
-                  size="icon"
-                  title={$t('More article actions')}
-                  variant="ghost"
-                >
-                  {#if item.refreshStatus === 'PENDING'}
-                    <Spinner />
-                  {:else if copyResult === 'success'}
-                    <Check aria-hidden="true" />
-                  {:else}
-                    <Ellipsis />
-                  {/if}
-                </Button>
-              {/snippet}
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Content align="end" class="w-48">
-              <DropdownMenu.Group>
-                {#if sourceUrl}
-                  <DropdownMenu.Item>
-                    {#snippet child({ props })}
-                      <a
-                        {...props}
-                        aria-label={$t('Open source: {source}', {
-                          source: sourceHostname() || $t('saved page'),
-                        })}
-                        href={sourceUrl}
-                        rel="noopener noreferrer"
-                        target="_blank"
-                      >
-                        <ExternalLink />
-                        <span class="truncate">{sourceHostname() || $t('Open source')}</span>
-                      </a>
-                    {/snippet}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item onclick={() => void copySourceUrl()}>
-                    <Link aria-hidden="true" />
-                    {$t('Copy original link')}
-                  </DropdownMenu.Item>
+      <span class="reader-more-menu" data-copy-feedback={copyResult}>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger>
+            {#snippet child({ props })}
+              <Button
+                {...props}
+                aria-label={$t('More article actions')}
+                size="icon"
+                title={$t('More article actions')}
+                variant="ghost"
+              >
+                {#if item.refreshStatus === 'PENDING'}
+                  <Spinner />
+                {:else if copyResult === 'success'}
+                  <Check aria-hidden="true" />
+                {:else}
+                  <Ellipsis />
                 {/if}
-                {#if onRetry && item.processingStatus === 'READY'}
-                  <DropdownMenu.Item
-                    aria-label={$t('Refresh article')}
-                    disabled={busy || item.refreshStatus === 'PENDING'}
-                    onclick={() => void onRetry(item)}
+              </Button>
+            {/snippet}
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end" class="w-48">
+            <DropdownMenu.Group>
+              <DropdownMenu.Item>
+                {#snippet child({ props })}
+                  <a
+                    {...props}
+                    href={pathForLibraryItem(item.uid)}
+                    target="_blank"
+                    rel="noopener noreferrer"
                   >
-                    <RefreshCw />
-                    {item.refreshStatus === 'PENDING' ? $t('Refreshing') : $t('Refresh')}
-                  </DropdownMenu.Item>
-                {/if}
-              </DropdownMenu.Group>
-            </DropdownMenu.Content>
-          </DropdownMenu.Root>
-          <span class="reader-copy-status" role="status">{copyStatus}</span>
-        </span>
-      {/if}
+                    <ExternalLink aria-hidden="true" />
+                    {$t('Open in new tab')}
+                  </a>
+                {/snippet}
+              </DropdownMenu.Item>
+              <DropdownMenu.Item onclick={() => void copySourceUrl(true)}>
+                <Link aria-hidden="true" />
+                {$t('Copy Locus article link')}
+              </DropdownMenu.Item>
+              {#if sourceUrl}
+                <DropdownMenu.Item>
+                  {#snippet child({ props })}
+                    <a
+                      {...props}
+                      aria-label={$t('Open source: {source}', {
+                        source: sourceHostname() || $t('saved page'),
+                      })}
+                      href={sourceUrl}
+                      rel="noopener noreferrer"
+                      target="_blank"
+                    >
+                      <ExternalLink />
+                      <span class="truncate">{sourceHostname() || $t('Open source')}</span>
+                    </a>
+                  {/snippet}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item onclick={() => void copySourceUrl()}>
+                  <Link aria-hidden="true" />
+                  {$t('Copy original link')}
+                </DropdownMenu.Item>
+              {/if}
+              {#if onRetry && item.processingStatus === 'READY'}
+                <DropdownMenu.Item
+                  aria-label={$t('Refresh article')}
+                  disabled={busy || item.refreshStatus === 'PENDING'}
+                  onclick={() => void onRetry(item)}
+                >
+                  <RefreshCw />
+                  {item.refreshStatus === 'PENDING' ? $t('Refreshing') : $t('Refresh')}
+                </DropdownMenu.Item>
+              {/if}
+            </DropdownMenu.Group>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+        <span class="reader-copy-status" role="status">{copyStatus}</span>
+      </span>
       {#if mode === 'preview' && onExpand && item.processingStatus === 'READY' && item.contentAvailable}
         <Button
           aria-label={$t('Open full screen')}

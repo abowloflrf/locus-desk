@@ -19,6 +19,21 @@ export function memoUidFromPath(pathname: string, editing = false): string | und
   }
 }
 
+export function libraryUidFromPath(pathname: string): string | undefined {
+  const segment = /^\/library\/([^/]+)\/?$/.exec(pathname)?.[1];
+  if (!segment) return;
+  try {
+    const uid = decodeURIComponent(segment);
+    if (uid !== '.' && uid !== '..') return uid;
+  } catch {
+    return;
+  }
+}
+
+export function pathForLibraryItem(uid: string): string {
+  return `/library/${encodeURIComponent(uid)}`;
+}
+
 export function pathForMemo(uid: string): string {
   return `/notes/${encodeURIComponent(uid)}`;
 }
@@ -56,7 +71,7 @@ export function routeFromPath(pathname: string): AppRoute {
   if (pathname === '/settings') return 'settings';
   if (pathname === '/login') return 'login';
   if (pathname === '/notes') return 'notes';
-  if (pathname === '/library') return 'library';
+  if (pathname === '/library' || libraryUidFromPath(pathname)) return 'library';
   if (pathname === '/tasks') return 'tasks';
   if (pathname === '/archive') return 'archive';
   if (

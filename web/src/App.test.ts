@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { getSession, login, logout } from './lib/api/auth';
 import { ApiClientError } from './lib/api/client';
-import { listLibraryItems } from './lib/api/library';
+import { getLibraryItem, listLibraryItems } from './lib/api/library';
 import { createNote, getNote, listNotes, listTags, updateNote } from './lib/api/notes';
 import { getAiSettings, getGeneralSettings, saveGeneralSettings } from './lib/api/settings';
 import { listTasks } from './lib/api/tasks';
@@ -49,6 +49,31 @@ vi.mock('./lib/api/settings', () => ({
   getGeneralSettings: vi.fn(),
   saveGeneralSettings: vi.fn(),
 }));
+
+const libraryItem: import('./lib/api/types').LibraryItem = {
+  uid: 'article-1',
+  title: 'Saved article',
+  author: null,
+  canonicalUrl: 'https://example.com',
+  captures: [],
+  contentAvailable: false,
+  contentVersion: 0,
+  createdAt: '2026-08-24T01:00:00.000Z',
+  excerpt: '',
+  fetchedAt: null,
+  itemKind: 'BOOKMARK',
+  lastError: null,
+  normalizedUrl: 'https://example.com',
+  originalUrl: 'https://example.com',
+  processingStatus: 'NOT_FETCHED',
+  publishedAt: null,
+  readAt: null,
+  siteName: 'Example',
+  starred: false,
+  status: 'ACTIVE',
+  tags: [],
+  updatedAt: '2026-08-24T01:00:00.000Z',
+};
 
 const oldSession = session('old-owner', '2026-08-23');
 const newSession = session('new-owner', '2026-08-24');
@@ -523,6 +548,72 @@ describe('Memo focus view', () => {
       await vi.waitFor(() => expect(window.location.pathname).toBe('/notes/focus-memo'));
       await vi.waitFor(() =>
         expect(target.querySelector('main > .page > article h1')?.textContent).toBe('Focused memo'),
+      );
+    } finally {
+      await unmount(component);
+    }
+  });
+
+  it('returns to a library article after sign-in', async () => {
+    window.history.replaceState({}, '', '/library/article-1');
+    vi.mocked(getSession).mockRejectedValueOnce(
+      new ApiClientError(401, 'unauthorized', 'Sign in.'),
+    );
+    vi.mocked(getLibraryItem).mockResolvedValue(libraryItem);
+    const { component, target } = mountApp();
+    try {
+      await vi.waitFor(() => expect(target.querySelector('.login-page')).not.toBeNull());
+      await signIn(target);
+      await vi.waitFor(() =>
+        expect(target.querySelector('#library-reader-title')?.textContent).toBe('Saved article'),
+      );
+      expect(window.location.pathname).toBe('/library/article-1');
+      target.querySelector<HTMLButtonElement>('[aria-label="Back to Library"]')!.click();
+      await vi.waitFor(() => expect(window.location.pathname).toBe('/library'));
+    } finally {
+      await unmount(component);
+    }
+  });
+
+  it('restores a library reader when navigating back and forward', async () => {
+    window.history.replaceState({}, '', '/library');
+    vi.mocked(getSession).mockResolvedValue(oldSession);
+    vi.mocked(listLibraryItems).mockResolvedValue({
+      items: [libraryItem],
+      page: 1,
+      pageSize: 30,
+      total: 1,
+    });
+    vi.mocked(getLibraryItem).mockResolvedValue(libraryItem);
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(max-width: 1199px)',
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+        media: query,
+      })),
+    );
+    const { component, target } = mountApp();
+    try {
+      const row = await vi.waitFor(() => {
+        const button = target.querySelector<HTMLButtonElement>('[data-library-select="article-1"]');
+        expect(button).not.toBeNull();
+        return button!;
+      });
+      row.click();
+      await vi.waitFor(() => expect(window.location.pathname).toBe('/library/article-1'));
+      expect(target.querySelector('#library-reader-title')?.textContent).toBe('Saved article');
+      window.history.back();
+      await vi.waitFor(() => expect(window.location.pathname).toBe('/library'));
+      await vi.waitFor(() => expect(target.querySelector('.library-reader')).toBeNull());
+      window.history.forward();
+      await vi.waitFor(() => expect(window.location.pathname).toBe('/library/article-1'));
+      await vi.waitFor(() =>
+        expect(target.querySelector('#library-reader-title')?.textContent).toBe('Saved article'),
       );
     } finally {
       await unmount(component);

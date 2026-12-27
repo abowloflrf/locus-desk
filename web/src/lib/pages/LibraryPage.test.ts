@@ -717,6 +717,69 @@ describe('LibraryPage', () => {
     }
   });
 
+  it('opens and copies an article link from the row menu', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    vi.mocked(listLibraryItems).mockResolvedValue(page([item('alpha', 'Alpha')]));
+    const { component, target } = mountPage();
+    try {
+      await vi.waitFor(() => expect(target.textContent).toContain('Alpha'));
+      target.querySelector<HTMLButtonElement>('[aria-label="Actions for Alpha"]')!.click();
+      const link = await vi.waitFor(() => {
+        const found = document.querySelector<HTMLAnchorElement>(
+          'a[href="/library/alpha"][target="_blank"]',
+        );
+        expect(found).not.toBeNull();
+        return found!;
+      });
+      expect(link.rel).toContain('noopener');
+      const copy = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((entry) =>
+        entry.textContent?.includes('Copy Locus article link'),
+      );
+      expect(copy).toBeDefined();
+      copy!.click();
+      await vi.waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/library/alpha`),
+      );
+    } finally {
+      await unmount(component);
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('opens a direct article outside the current list and reports a missing article', async () => {
+    const target = document.createElement('div');
+    document.body.append(target);
+    const onLeaveArticle = vi.fn();
+    const component = mount(LibraryPage, {
+      target,
+      props: { session, articleUid: 'archived', onLeaveArticle },
+    });
+    try {
+      await vi.waitFor(() =>
+        expect(target.querySelector('#library-reader-title')?.textContent).toBe('archived'),
+      );
+      expect(getLibraryItem).toHaveBeenCalledWith('archived', expect.any(AbortSignal));
+      target.querySelector<HTMLButtonElement>('[aria-label="Back to Library"]')!.click();
+      expect(onLeaveArticle).toHaveBeenCalledOnce();
+    } finally {
+      await unmount(component);
+    }
+    vi.mocked(getLibraryItem).mockRejectedValueOnce(new Error('missing'));
+    const missing = mount(LibraryPage, {
+      target,
+      props: { session, articleUid: 'missing', onLeaveArticle },
+    });
+    try {
+      await vi.waitFor(() => expect(target.querySelector('[role="alert"]')).not.toBeNull());
+      expect(target.querySelector('.library-reader')).toBeNull();
+    } finally {
+      await unmount(missing);
+    }
+  });
+
   it('copies the original link from an article row action menu', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');

@@ -14,6 +14,8 @@
   import CommandPalette from './lib/components/CommandPalette.svelte';
   import {
     isMemoListRoute,
+    libraryUidFromPath,
+    pathForLibraryItem,
     memoUidFromPath,
     pathForMemo,
     pathForMemoEditor,
@@ -344,7 +346,7 @@
   function openLibraryItemFromPalette(uid: string): void {
     searchOpen = false;
     libraryFocusUid = uid;
-    if (route !== 'library') navigate('library');
+    if (route !== 'library' || libraryUidFromPath(pathname)) navigate('library');
   }
 
   function toggleTodoRail(): void {
@@ -441,6 +443,15 @@
           {@render openingPage()}
         {:then { default: LibraryPage }}
           <LibraryPage
+            articleUid={libraryUidFromPath(pathname)}
+            onOpenArticle={(uid) => {
+              navigateToPath(pathForLibraryItem(uid), false);
+              window.history.replaceState({ ...window.history.state, librarySource: true }, '');
+            }}
+            onLeaveArticle={() => {
+              if (window.history.state?.librarySource) window.history.back();
+              else navigate('library', true);
+            }}
             focusItemUid={libraryFocusUid}
             onFocusItemHandled={() => (libraryFocusUid = null)}
             onImmersiveChange={(open) => (immersive = open)}

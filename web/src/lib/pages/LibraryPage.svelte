@@ -6,13 +6,14 @@
   import BookOpenCheck from '@lucide/svelte/icons/book-open-check';
   import Check from '@lucide/svelte/icons/check';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
+  import ExternalLink from '@lucide/svelte/icons/external-link';
   import Link from '@lucide/svelte/icons/link';
   import ListFilter from '@lucide/svelte/icons/list-filter';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import SearchField from '../components/SearchField.svelte';
   import Star from '@lucide/svelte/icons/star';
   import Trash2 from '@lucide/svelte/icons/trash-2';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
 
   import {
     acceptLibraryRefreshCandidate,
@@ -46,6 +47,7 @@
   import { Input } from '../components/ui/input';
   import { Spinner } from '../components/ui/spinner';
   import { librarySourceUrl } from '../library-content';
+  import { pathForLibraryItem } from '../routes';
   import { copyTextToClipboard, dedupeStatusAnnouncement } from '../utils/clipboard';
   import {
     captureListFocus,
@@ -66,11 +68,17 @@
 
   let {
     onImmersiveChange = () => {},
+    articleUid,
+    onOpenArticle,
+    onLeaveArticle,
     session,
     focusItemUid = null,
     onFocusItemHandled,
   }: {
     onImmersiveChange?: (open: boolean) => void;
+    articleUid?: string;
+    onOpenArticle?: (uid: string) => void;
+    onLeaveArticle?: () => void;
     session: SessionInfo;
     focusItemUid?: string | null;
     onFocusItemHandled?: () => void;
@@ -105,6 +113,8 @@
   let selectedUid = $state<string | null>(null);
   let selectedItem = $state<LibraryItem | null>(null);
   let readerItem = $state<LibraryItem | null>(null);
+  let articleLoading = $state(false);
+  let articleError = $state<string | null>(null);
   let detailLoading = $state(false);
   let detailError = $state<string | null>(null);
   let detailPollingError = $state<string | null>(null);
@@ -151,7 +161,7 @@
       listOnlyLayout = nextListOnlyLayout;
     };
     const handlePopState = () => {
-      if (immersiveReader) void closeReader();
+      if (immersiveReader && window.location.pathname === '/library') void closeReader();
     };
     updateMedia();
     listOnlyMedia.addEventListener('change', updateMedia);
@@ -171,6 +181,37 @@
       if (copyResetTimer) clearTimeout(copyResetTimer);
       if (searchTimer) clearTimeout(searchTimer);
     };
+  });
+
+  $effect(() => {
+    const uid = articleUid;
+    const currentReader = untrack(() => readerItem);
+    if (!uid) {
+      articleLoading = false;
+      articleError = null;
+      if (currentReader && onLeaveArticle) void closeReader();
+      return;
+    }
+    if (currentReader?.uid === uid) return;
+    if (currentReader) void closeReader();
+    const controller = new AbortController();
+    articleLoading = true;
+    articleError = null;
+    void getLibraryItem(uid, controller.signal)
+      .then((item) => {
+        if (controller.signal.aborted) return;
+        selectedUid = item.uid;
+        selectedItem = item;
+        openReader(item, true, false);
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted)
+          articleError = $t.error(cause, 'Unable to open this article.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) articleLoading = false;
+      });
+    return () => controller.abort();
   });
 
   $effect(() => {
@@ -511,7 +552,7 @@
     pollController = null;
   }
 
-  function openReader(item: LibraryItem, immersive = false): void {
+  function openReader(item: LibraryItem, immersive = false, navigate = true): void {
     if (!immersive && (item.processingStatus !== 'READY' || !item.contentAvailable)) return;
     detailRequestId += 1;
     detailController?.abort();
@@ -522,8 +563,9 @@
     operationError = null;
     actionStatus = null;
     immersiveReader = immersive;
+    if (navigate && onOpenArticle) onOpenArticle(item.uid);
     if (immersive) {
-      if (window.history.state?.[READER_HISTORY_KEY] !== item.uid) {
+      if (!onOpenArticle && window.history.state?.[READER_HISTORY_KEY] !== item.uid) {
         window.history.pushState(
           { ...(window.history.state ?? {}), [READER_HISTORY_KEY]: item.uid },
           '',
@@ -536,6 +578,10 @@
   }
 
   function leaveReader(): void {
+    if (articleUid && onLeaveArticle) {
+      onLeaveArticle();
+      return;
+    }
     const returnThroughHistory =
       immersiveReader && window.history.state?.[READER_HISTORY_KEY] === readerItem?.uid;
     void closeReader();
@@ -582,8 +628,10 @@
     );
   }
 
-  async function copyOriginalLink(item: LibraryItem): Promise<void> {
-    const url = librarySourceUrl(item);
+  async function copyOriginalLink(item: LibraryItem, locus = false): Promise<void> {
+    const url = locus
+      ? new URL(pathForLibraryItem(item.uid), window.location.origin).href
+      : librarySourceUrl(item);
     if (!url) return;
     const attempt = ++copyAttempt;
     const copied = await copyTextToClipboard(url);
@@ -814,6 +862,17 @@
 
 <svelte:window onkeydown={handleWindowKeydown} />
 
+{#if articleUid && !readerItem}
+  <div class="p-6">
+    {#if articleLoading}
+      <p role="status">{$t('Opening saved article…')}</p>
+    {:else if articleError}
+      <StatusMessage tone="error">{articleError}</StatusMessage>
+      <Button onclick={() => onLeaveArticle?.()} variant="ghost">{$t('Back to Library')}</Button>
+    {/if}
+  </div>
+{/if}
+
 {#if readerItem}
   <LibraryReader
     {actionStatus}
@@ -832,8 +891,8 @@
 <div
   bind:this={pageElement}
   class={['library-page', { 'detail-open': Boolean(selectedUid) }]}
-  hidden={Boolean(readerItem)}
-  inert={Boolean(readerItem)}
+  hidden={Boolean(readerItem || articleUid)}
+  inert={Boolean(readerItem || articleUid)}
 >
   <div class="library-primary">
     <header class="page-header library-header">
@@ -1132,6 +1191,23 @@
                           <DropdownMenu.Item onclick={() => void toggleRead(item)}>
                             <BookOpenCheck />
                             {item.readAt ? $t('Mark unread') : $t('Mark read')}
+                          </DropdownMenu.Item>
+                          <DropdownMenu.Item>
+                            {#snippet child({ props })}
+                              <a
+                                {...props}
+                                href={pathForLibraryItem(item.uid)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                <ExternalLink aria-hidden="true" />
+                                {$t('Open in new tab')}
+                              </a>
+                            {/snippet}
+                          </DropdownMenu.Item>
+                          <DropdownMenu.Item onclick={() => void copyOriginalLink(item, true)}>
+                            <Link aria-hidden="true" />
+                            {$t('Copy Locus article link')}
                           </DropdownMenu.Item>
                           {#if librarySourceUrl(item)}
                             <DropdownMenu.Item
