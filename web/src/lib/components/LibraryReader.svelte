@@ -4,9 +4,11 @@
   import '../vitesse-light.css';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import BookOpenCheck from '@lucide/svelte/icons/book-open-check';
+  import Check from '@lucide/svelte/icons/check';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Languages from '@lucide/svelte/icons/languages';
+  import Link from '@lucide/svelte/icons/link';
   import Maximize2 from '@lucide/svelte/icons/maximize-2';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
@@ -17,11 +19,7 @@
   import { getLibraryContent } from '../api/library';
   import { getTranslations, translateSegment, type TranslationManifest } from '../api/translations';
   import type { LibraryContentResponse, LibraryItem } from '../api/types';
-  import {
-    highlightLibraryHtml,
-    safeLibrarySourceUrl,
-    sanitizeLibraryHtml,
-  } from '../library-content';
+  import { highlightLibraryHtml, librarySourceUrl, sanitizeLibraryHtml } from '../library-content';
   import {
     defaultReaderPreferences,
     loadReaderPreferences,
@@ -41,6 +39,7 @@
     TranslationScheduler,
     type TranslationSchedulerSnapshot,
   } from '../translation-scheduler';
+  import { copyTextToClipboard, dedupeStatusAnnouncement } from '../utils/clipboard';
   import { formatNoteTimestamp } from '../utils/date';
   import { createReaderOutline } from '../reader-outline';
   import ReaderPreferencesControl from './ReaderPreferences.svelte';
@@ -114,12 +113,14 @@
   let translationConflictReloaded = false;
   let programmaticScrollTarget: number | null = null;
   let programmaticScrollAt = 0;
+  let copyResult = $state<'success' | 'error' | null>(null);
+  let copyStatus = $state('');
+  let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
+  let copyAttempt = 0;
   const sessionTranslations = new Map<string, string>();
   const translationView = new ReaderTranslationView();
 
-  const sourceUrl = $derived(
-    safeLibrarySourceUrl(item.canonicalUrl ?? item.normalizedUrl ?? item.originalUrl),
-  );
+  const sourceUrl = $derived(librarySourceUrl(item));
   const sanitizedHtml = $derived(
     content ? sanitizeLibraryHtml(content.safeHtml, sourceUrl ?? item.originalUrl) : '',
   );
@@ -173,6 +174,7 @@
       translationArticleUid = uid;
       sessionTranslations.clear();
       translationView.clear(readerArticle ?? null);
+      clearCopyFeedback();
     });
   });
 
@@ -245,6 +247,7 @@
       translationScheduler?.stop();
       translationScheduler = null;
       translationView.clear();
+      clearCopyFeedback();
     };
   });
 
@@ -391,6 +394,32 @@
 
   function toggleTranslation(): void {
     translationEnabled = !translationEnabled;
+  }
+
+  function clearCopyFeedback(): void {
+    copyAttempt += 1;
+    if (copyResetTimer) {
+      clearTimeout(copyResetTimer);
+      copyResetTimer = null;
+    }
+    copyResult = null;
+    copyStatus = '';
+  }
+
+  async function copySourceUrl(): Promise<void> {
+    const url = sourceUrl;
+    if (!url) return;
+    const attempt = ++copyAttempt;
+    const copied = await copyTextToClipboard(url);
+    if (attempt !== copyAttempt) return;
+    if (copyResetTimer) clearTimeout(copyResetTimer);
+    copyResult = copied ? 'success' : 'error';
+    copyStatus = dedupeStatusAnnouncement(copied ? $t('Copied') : $t('Copy failed'));
+    copyResetTimer = setTimeout(() => {
+      copyResult = null;
+      copyStatus = '';
+      copyResetTimer = null;
+    }, 2000);
   }
 
   function clearTranslationDom(segments = translationManifest?.segments): void {
@@ -638,53 +667,66 @@
         <span class="reader-action-label">{item.readAt ? $t('Read') : $t('Mark read')}</span>
       </Button>
       {#if sourceUrl || (onRetry && item.processingStatus === 'READY')}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props })}
-              <Button
-                {...props}
-                aria-label={$t('More article actions')}
-                size="icon"
-                title={$t('More article actions')}
-                variant="ghost"
-              >
-                {#if item.refreshStatus === 'PENDING'}<Spinner />{:else}<Ellipsis />{/if}
-              </Button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" class="w-48">
-            <DropdownMenu.Group>
-              {#if sourceUrl}
-                <DropdownMenu.Item>
-                  {#snippet child({ props })}
-                    <a
-                      {...props}
-                      aria-label={$t('Open source: {source}', {
-                        source: sourceHostname() || $t('saved page'),
-                      })}
-                      href={sourceUrl}
-                      rel="noopener noreferrer"
-                      target="_blank"
-                    >
-                      <ExternalLink />
-                      <span class="truncate">{sourceHostname() || $t('Open source')}</span>
-                    </a>
-                  {/snippet}
-                </DropdownMenu.Item>
-              {/if}
-              {#if onRetry && item.processingStatus === 'READY'}
-                <DropdownMenu.Item
-                  aria-label={$t('Refresh article')}
-                  disabled={busy || item.refreshStatus === 'PENDING'}
-                  onclick={() => void onRetry(item)}
+        <span class="reader-more-menu" data-copy-feedback={copyResult}>
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger>
+              {#snippet child({ props })}
+                <Button
+                  {...props}
+                  aria-label={$t('More article actions')}
+                  size="icon"
+                  title={$t('More article actions')}
+                  variant="ghost"
                 >
-                  <RefreshCw />
-                  {item.refreshStatus === 'PENDING' ? $t('Refreshing') : $t('Refresh')}
-                </DropdownMenu.Item>
-              {/if}
-            </DropdownMenu.Group>
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
+                  {#if item.refreshStatus === 'PENDING'}
+                    <Spinner />
+                  {:else if copyResult === 'success'}
+                    <Check aria-hidden="true" />
+                  {:else}
+                    <Ellipsis />
+                  {/if}
+                </Button>
+              {/snippet}
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end" class="w-48">
+              <DropdownMenu.Group>
+                {#if sourceUrl}
+                  <DropdownMenu.Item>
+                    {#snippet child({ props })}
+                      <a
+                        {...props}
+                        aria-label={$t('Open source: {source}', {
+                          source: sourceHostname() || $t('saved page'),
+                        })}
+                        href={sourceUrl}
+                        rel="noopener noreferrer"
+                        target="_blank"
+                      >
+                        <ExternalLink />
+                        <span class="truncate">{sourceHostname() || $t('Open source')}</span>
+                      </a>
+                    {/snippet}
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item onclick={() => void copySourceUrl()}>
+                    <Link aria-hidden="true" />
+                    {$t('Copy original link')}
+                  </DropdownMenu.Item>
+                {/if}
+                {#if onRetry && item.processingStatus === 'READY'}
+                  <DropdownMenu.Item
+                    aria-label={$t('Refresh article')}
+                    disabled={busy || item.refreshStatus === 'PENDING'}
+                    onclick={() => void onRetry(item)}
+                  >
+                    <RefreshCw />
+                    {item.refreshStatus === 'PENDING' ? $t('Refreshing') : $t('Refresh')}
+                  </DropdownMenu.Item>
+                {/if}
+              </DropdownMenu.Group>
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+          <span class="reader-copy-status" role="status">{copyStatus}</span>
+        </span>
       {/if}
       {#if mode === 'preview' && onExpand && item.processingStatus === 'READY' && item.contentAvailable}
         <Button
@@ -1007,6 +1049,42 @@
     display: flex;
     gap: 10px;
     align-items: center;
+  }
+
+  .reader-more-menu {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .reader-copy-status {
+    position: absolute;
+    inset-block-start: calc(100% + 6px);
+    inset-inline-end: 0;
+    z-index: 20;
+    padding: 2px 8px;
+    background: var(--popover);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-menu);
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 150ms ease;
+  }
+
+  .reader-more-menu[data-copy-feedback] .reader-copy-status {
+    opacity: 1;
+  }
+
+  .reader-more-menu[data-copy-feedback='success'] .reader-copy-status {
+    color: var(--success);
+  }
+
+  .reader-more-menu[data-copy-feedback='error'] .reader-copy-status {
+    color: var(--destructive);
   }
 
   .library-reader.preview .reader-action-label {
@@ -1392,6 +1470,7 @@
   @media (prefers-reduced-motion: reduce) {
     .library-reader,
     .reader-toolbar,
+    .reader-copy-status,
     .reader-column,
     .reader-content {
       transition-duration: 0.01ms;

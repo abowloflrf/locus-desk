@@ -4,7 +4,9 @@
   import Archive from '@lucide/svelte/icons/archive';
   import BookOpen from '@lucide/svelte/icons/book-open';
   import BookOpenCheck from '@lucide/svelte/icons/book-open-check';
+  import Check from '@lucide/svelte/icons/check';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
+  import Link from '@lucide/svelte/icons/link';
   import ListFilter from '@lucide/svelte/icons/list-filter';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import SearchField from '../components/SearchField.svelte';
@@ -43,6 +45,8 @@
   import * as Empty from '../components/ui/empty';
   import { Input } from '../components/ui/input';
   import { Spinner } from '../components/ui/spinner';
+  import { librarySourceUrl } from '../library-content';
+  import { copyTextToClipboard, dedupeStatusAnnouncement } from '../utils/clipboard';
   import {
     captureListFocus,
     captureListScroll,
@@ -110,6 +114,11 @@
   let deleteBusy = $state(false);
   let deleteError = $state<string | null>(null);
   let actionMenuUid = $state<string | null>(null);
+  let copyFeedback = $state<{
+    uid: string;
+    result: 'success' | 'error';
+    message: string;
+  } | null>(null);
   let deleteFocusSnapshot = $state<ReturnType<typeof captureListFocus> | null>(null);
   let listOnlyLayout = $state(false);
   let immersiveReader = $state(false);
@@ -121,7 +130,9 @@
   let retryController: AbortController | null = null;
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
   let requestId = 0;
+  let copyAttempt = 0;
   let disposed = false;
   let detailRequestId = 0;
   let retryRequestId = 0;
@@ -156,6 +167,8 @@
       detailController?.abort();
       cancelRetry();
       stopPolling();
+      copyAttempt += 1;
+      if (copyResetTimer) clearTimeout(copyResetTimer);
       if (searchTimer) clearTimeout(searchTimer);
     };
   });
@@ -567,6 +580,24 @@
       { ...item, starred },
       starred ? $t('Added to starred items.') : $t('Removed from starred items.'),
     );
+  }
+
+  async function copyOriginalLink(item: LibraryItem): Promise<void> {
+    const url = librarySourceUrl(item);
+    if (!url) return;
+    const attempt = ++copyAttempt;
+    const copied = await copyTextToClipboard(url);
+    if (disposed || attempt !== copyAttempt) return;
+    if (copyResetTimer) clearTimeout(copyResetTimer);
+    copyFeedback = {
+      uid: item.uid,
+      result: copied ? 'success' : 'error',
+      message: dedupeStatusAnnouncement(copied ? $t('Copied') : $t('Copy failed')),
+    };
+    copyResetTimer = setTimeout(() => {
+      copyFeedback = null;
+      copyResetTimer = null;
+    }, 2000);
   }
 
   async function resolveRefreshCandidate(item: LibraryItem, accept: boolean): Promise<void> {
@@ -990,6 +1021,9 @@
                   },
                 ]}
                 data-actions-open={actionMenuUid === item.uid}
+                data-copy-feedback={copyFeedback?.uid === item.uid
+                  ? copyFeedback.result
+                  : undefined}
                 data-focus-uid={item.uid}
               >
                 <button
@@ -1060,6 +1094,9 @@
                   {/if}
                 </button>
                 <div class="item-actions list-action-group">
+                  <span class="item-copy-status" role="status"
+                    >{copyFeedback?.uid === item.uid ? copyFeedback.message : ''}</span
+                  >
                   <DropdownMenu.Root
                     onOpenChange={(open) => (actionMenuUid = open ? item.uid : null)}
                     open={actionMenuUid === item.uid}
@@ -1072,12 +1109,16 @@
                           size="icon-sm"
                           variant="ghost"
                         >
-                          <Ellipsis />
+                          {#if copyFeedback?.uid === item.uid && copyFeedback.result === 'success'}
+                            <Check aria-hidden="true" />
+                          {:else}
+                            <Ellipsis />
+                          {/if}
                         </Button>
                       {/snippet}
                     </DropdownMenu.Trigger>
                     {#if actionMenuUid === item.uid}
-                      <DropdownMenu.Content align="end" class="w-44" forceMount>
+                      <DropdownMenu.Content align="end" class="w-48" forceMount>
                         <DropdownMenu.Group>
                           <DropdownMenu.Item
                             aria-label={$t(item.starred ? 'Unstar {title}' : 'Star {title}', {
@@ -1092,6 +1133,17 @@
                             <BookOpenCheck />
                             {item.readAt ? $t('Mark unread') : $t('Mark read')}
                           </DropdownMenu.Item>
+                          {#if librarySourceUrl(item)}
+                            <DropdownMenu.Item
+                              aria-label={$t('Copy original link for {title}', {
+                                title: displayTitle(item),
+                              })}
+                              onclick={() => void copyOriginalLink(item)}
+                            >
+                              <Link aria-hidden="true" />
+                              {$t('Copy original link')}
+                            </DropdownMenu.Item>
+                          {/if}
                           <DropdownMenu.Item
                             aria-label={$t(
                               item.status === 'ACTIVE' ? 'Archive {title}' : 'Restore {title}',
@@ -1435,10 +1487,48 @@
   }
 
   .item-actions {
+    position: relative;
     display: flex;
     gap: 2px;
     align-items: center;
     padding-right: 4px;
+  }
+
+  .item-copy-status {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-end: calc(100% + 4px);
+    z-index: 20;
+    padding: 2px 8px;
+    background: var(--popover);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-menu);
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(-50%);
+    transition: opacity 150ms ease;
+  }
+
+  .library-list li[data-copy-feedback] .item-copy-status {
+    opacity: 1;
+  }
+
+  .library-list li[data-copy-feedback='success'] .item-copy-status {
+    color: var(--success);
+  }
+
+  .library-list li[data-copy-feedback='error'] .item-copy-status {
+    color: var(--destructive);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .item-copy-status {
+      transition-duration: 0.01ms;
+    }
   }
 
   .library-detail {

@@ -571,6 +571,66 @@ describe('LibraryReader', () => {
       await unmount(failed.component);
     }
   });
+
+  it('copies the original link from article actions and reports clipboard errors', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const { component, target } = mountReader({
+      item: libraryItem({
+        canonicalUrl: 'https://example.com/canonical-post',
+        normalizedUrl: 'https://example.com/normalized-post',
+        originalUrl: 'https://example.com/original-post',
+      }),
+    });
+
+    try {
+      const moreButton = await vi.waitFor(() => {
+        const button = target.querySelector<HTMLButtonElement>(
+          'button[aria-label="More article actions"]',
+        );
+        expect(button).not.toBeNull();
+        return button!;
+      });
+      moreButton.click();
+      const copyItem = await vi.waitFor(() => {
+        const entry = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+          (node) => node.textContent?.trim() === 'Copy original link',
+        );
+        expect(entry).toBeDefined();
+        return entry!;
+      });
+      copyItem.click();
+      await vi.waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith('https://example.com/canonical-post'),
+      );
+      await vi.waitFor(() =>
+        expect(
+          target.querySelector('[data-copy-feedback="success"] [role="status"]')?.textContent,
+        ).toBe('Copied'),
+      );
+
+      writeText.mockRejectedValueOnce(new Error('Permission denied'));
+      moreButton.click();
+      const retryCopyItem = await vi.waitFor(() => {
+        const entry = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+          (node) => node.textContent?.trim() === 'Copy original link',
+        );
+        expect(entry).toBeDefined();
+        return entry!;
+      });
+      retryCopyItem.click();
+      await vi.waitFor(() =>
+        expect(
+          target.querySelector('[data-copy-feedback="error"] [role="status"]')?.textContent,
+        ).toBe('Copy failed'),
+      );
+    } finally {
+      await unmount(component);
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
 });
 
 function mountReader(

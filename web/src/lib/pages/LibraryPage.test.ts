@@ -716,6 +716,46 @@ describe('LibraryPage', () => {
       await unmount(component);
     }
   });
+
+  it('copies the original link from an article row action menu', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const alpha = item('alpha', 'Alpha', {
+      canonicalUrl: null,
+      normalizedUrl: 'https://example.com/alpha-normalized',
+      originalUrl: 'https://example.com/alpha-original',
+    });
+    vi.mocked(listLibraryItems).mockResolvedValue(page([alpha]));
+    const { component, target } = mountPage();
+
+    try {
+      await vi.waitFor(() => expect(target.textContent).toContain('Alpha'));
+      const copyAction = await openLibraryAction(target, 'Alpha', 'Copy original link for Alpha');
+      copyAction.click();
+      await vi.waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith('https://example.com/alpha-normalized'),
+      );
+      await vi.waitFor(() =>
+        expect(
+          target.querySelector('li[data-copy-feedback="success"] [role="status"]')?.textContent,
+        ).toBe('Copied'),
+      );
+
+      writeText.mockRejectedValueOnce(new Error('Permission denied'));
+      const retryCopy = await openLibraryAction(target, 'Alpha', 'Copy original link for Alpha');
+      retryCopy.click();
+      await vi.waitFor(() =>
+        expect(
+          target.querySelector('li[data-copy-feedback="error"] [role="status"]')?.textContent,
+        ).toBe('Copy failed'),
+      );
+    } finally {
+      await unmount(component);
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
 });
 
 function mountPage(onImmersiveChange?: (open: boolean) => void): {

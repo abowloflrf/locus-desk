@@ -60,7 +60,8 @@
 
     .list-action-row:hover .list-action-group,
     .list-action-row:focus-within .list-action-group,
-    .list-action-row[data-actions-open='true'] .list-action-group {
+    .list-action-row[data-actions-open='true'] .list-action-group,
+    .list-action-row[data-copy-feedback] .list-action-group {
       opacity: 1;
     }
   }

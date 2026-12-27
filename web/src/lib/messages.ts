@@ -75,6 +75,8 @@ export const chineseMessages = {
   'Back to Library': '返回阅读库',
   'Article preview': '文章预览',
   'Open source': '打开原文',
+  'Copy original link': '复制原始链接',
+  'Copy original link for {title}': '复制 {title} 的原始链接',
   'Refresh article': '刷新文章',
   'Open full screen': '全屏阅读',
   'Collapse preview': '收起预览',

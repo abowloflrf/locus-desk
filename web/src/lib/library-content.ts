@@ -210,6 +210,18 @@ export async function highlightLibraryHtml(source: string, sourceUrl: string): P
   return template.innerHTML;
 }
 
+export function librarySourceUrl(item: {
+  canonicalUrl: string | null;
+  normalizedUrl: string;
+  originalUrl: string;
+}): string | null {
+  return (
+    safeLibrarySourceUrl(item.canonicalUrl ?? '') ??
+    safeLibrarySourceUrl(item.normalizedUrl) ??
+    safeLibrarySourceUrl(item.originalUrl)
+  );
+}
+
 export function safeLibrarySourceUrl(value: string): string | null {
   return normalizeHttpUrl(value, null);
 }
