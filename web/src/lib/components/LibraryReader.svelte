@@ -1175,7 +1175,8 @@
   }
 
   .library-reader.preview .reader-heading h1 {
-    font-size: clamp(26px, 3vw, 38px);
+    font-size: clamp(25px, 2.5vw, 32px);
+    line-height: 1.2;
   }
 
   .library-reader.preview .reader-excerpt-copy {
@@ -1242,7 +1243,7 @@
     margin: 18px 0 0;
     color: var(--muted-foreground);
     font-family: var(--reader-font-mono);
-    font-size: 10px;
+    font-size: 12px;
   }
 
   .reader-state {
@@ -1454,8 +1455,8 @@
       margin-bottom: 34px;
     }
 
-    .reader-actions {
     .reader-tools,
+    .reader-actions {
       gap: 4px;
     }
 

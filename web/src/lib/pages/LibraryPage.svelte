@@ -1106,6 +1106,11 @@
                   <span class="item-copy">
                     <span class="item-title">{displayTitle(item)}</span>
                     <span class="item-meta">
+                      {#if !item.readAt}
+                        <span class="unread-mark" title={$t('Unread')}>
+                          <span class="sr-only">{$t('Unread')}</span>
+                        </span>
+                      {/if}
                       {#if item.starred}
                         <span class="item-star-wrap">
                           <Star aria-hidden="true" class="item-star" />
@@ -1146,16 +1151,25 @@
                       </span>
                     {/if}
                   </span>
-                  {#if !item.readAt}
-                    <span class="unread-mark" title={$t('Unread')}>
-                      <span class="sr-only">{$t('Unread')}</span>
-                    </span>
-                  {/if}
                 </button>
                 <div class="item-actions list-action-group">
                   <span class="item-copy-status" role="status"
                     >{copyFeedback?.uid === item.uid ? copyFeedback.message : ''}</span
                   >
+                  <Button
+                    aria-label={$t(item.starred ? 'Unstar {title}' : 'Star {title}', {
+                      title: displayTitle(item),
+                    })}
+                    aria-pressed={item.starred}
+                    class={item.starred ? 'item-star-action starred' : 'item-star-action'}
+                    disabled={busyUids.has(item.uid)}
+                    onclick={() => void toggleStar(item)}
+                    size="icon-sm"
+                    title={item.starred ? $t('Unstar') : $t('Star')}
+                    variant="ghost"
+                  >
+                    <Star aria-hidden="true" />
+                  </Button>
                   <DropdownMenu.Root
                     onOpenChange={(open) => (actionMenuUid = open ? item.uid : null)}
                     open={actionMenuUid === item.uid}
@@ -1166,6 +1180,7 @@
                           {...props}
                           aria-label={$t('Actions for {title}', { title: displayTitle(item) })}
                           size="icon-sm"
+                          title={$t('Actions for {title}', { title: displayTitle(item) })}
                           variant="ghost"
                         >
                           {#if copyFeedback?.uid === item.uid && copyFeedback.result === 'success'}
@@ -1179,15 +1194,6 @@
                     {#if actionMenuUid === item.uid}
                       <DropdownMenu.Content align="end" class="w-48" forceMount>
                         <DropdownMenu.Group>
-                          <DropdownMenu.Item
-                            aria-label={$t(item.starred ? 'Unstar {title}' : 'Star {title}', {
-                              title: displayTitle(item),
-                            })}
-                            onclick={() => void toggleStar(item)}
-                          >
-                            <Star />
-                            {item.starred ? $t('Unstar') : $t('Star')}
-                          </DropdownMenu.Item>
                           <DropdownMenu.Item onclick={() => void toggleRead(item)}>
                             <BookOpenCheck />
                             {item.readAt ? $t('Mark unread') : $t('Mark read')}
@@ -1397,24 +1403,12 @@
       opacity 150ms ease;
   }
 
-  .library-list li::before {
-    position: absolute;
-    top: 12px;
-    bottom: 12px;
-    left: 0;
-    width: 2px;
-    background: transparent;
-    border-radius: 2px;
-    content: '';
+  .library-list li:hover {
+    background: color-mix(in oklab, var(--muted) 55%, transparent);
   }
 
-  .library-list li:hover,
   .library-list li.selected {
     background: var(--muted);
-  }
-
-  .library-list li.selected::before {
-    background: var(--primary);
   }
 
   .library-list li.busy {
@@ -1424,7 +1418,7 @@
   .item-select {
     display: grid;
     min-width: 0;
-    grid-template-columns: 18px minmax(0, 1fr) 5px;
+    grid-template-columns: 18px minmax(0, 1fr);
     gap: 10px;
     align-items: center;
     padding: 8px 4px 8px 8px;
@@ -1556,8 +1550,10 @@
   }
 
   .unread-mark {
+    flex: none;
     width: 5px;
     height: 5px;
+    margin-inline-end: 2px;
     background: var(--primary);
     border-radius: 50%;
   }
@@ -1568,6 +1564,14 @@
     gap: 2px;
     align-items: center;
     padding-right: 4px;
+  }
+
+  .item-actions :global(.item-star-action.starred) {
+    color: var(--warning);
+  }
+
+  .item-actions :global(.item-star-action.starred svg) {
+    fill: currentColor;
   }
 
   .item-copy-status {

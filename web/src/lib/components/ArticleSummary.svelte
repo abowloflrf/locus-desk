@@ -194,7 +194,11 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 8px 12px;
+    padding: 4px 0 10px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
   }
   .summary-header,
   .summary-label {
@@ -277,7 +281,7 @@
       padding: 10px 12px;
     }
     .ai-summary-compact {
-      padding: 8px 10px;
+      padding: 4px 0 10px;
     }
   }
 </style>

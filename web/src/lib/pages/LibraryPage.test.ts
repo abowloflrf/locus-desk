@@ -171,12 +171,8 @@ describe('LibraryPage', () => {
         .click();
       await vi.waitFor(() => expect(listLibraryItems).toHaveBeenCalledTimes(2));
       for (let attempt = 0; attempt < 2; attempt += 1) {
-        await vi.waitFor(() =>
-          expect(target.querySelector('[aria-label="Actions for Alpha"]')).not.toBeNull(),
-        );
-        target.querySelector<HTMLButtonElement>('[aria-label="Actions for Alpha"]')!.click();
         const unstar = await vi.waitFor(() => {
-          const action = document.querySelector<HTMLElement>('[aria-label="Unstar Alpha"]');
+          const action = target.querySelector<HTMLButtonElement>('[aria-label="Unstar Alpha"]');
           expect(action).not.toBeNull();
           return action!;
         });
