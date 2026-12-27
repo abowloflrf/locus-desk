@@ -1,5 +1,6 @@
 mod extract;
 mod fetch;
+mod fxtwitter;
 mod metadata;
 mod scoring;
 

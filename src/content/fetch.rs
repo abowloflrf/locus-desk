@@ -146,7 +146,25 @@ impl SecurePageFetcher {
     }
 
     async fn fetch_inner(&self, input: &str) -> Result<ExtractedDocument, ContentError> {
-        let mut current_url = parse_page_url(input)?;
+        let url = parse_page_url(input)?;
+        if let Some(id) = super::fxtwitter::status_id(&url) {
+            let api = Url::parse(&format!("https://api.fxtwitter.com/status/{id}"))
+                .map_err(|_| ContentError::InvalidUrl)?;
+            if let Ok((_, body)) = self.download(api, Format::Json).await
+                && let Ok(document) = super::fxtwitter::extract(&url, id, &body)
+            {
+                return Ok(document);
+            }
+        }
+        let (url, body) = self.download(url, Format::Html).await?;
+        extract_document(url.as_str(), body)
+    }
+
+    async fn download(
+        &self,
+        mut current_url: Url,
+        format: Format,
+    ) -> Result<(Url, Vec<u8>), ContentError> {
         let mut redirect_count = 0;
 
         loop {
@@ -154,6 +172,7 @@ impl SecurePageFetcher {
             let response = self
                 .transport
                 .get(TransportRequest {
+                    format,
                     url: current_url.clone(),
                     domain: target.domain,
                     addresses: target.addresses,
@@ -179,14 +198,14 @@ impl SecurePageFetcher {
             if !(200..300).contains(&response.status) {
                 return Err(ContentError::HttpStatus(response.status));
             }
-            if !is_html_content_type(response.content_type.as_deref()) {
+            if !format.matches(response.content_type.as_deref()) {
                 return Err(ContentError::UnsupportedContentType);
             }
             if response.body.len() > self.policy.max_body_bytes {
                 return Err(ContentError::ResponseTooLarge);
             }
 
-            return extract_document(current_url.as_str(), response.body);
+            return Ok((current_url, response.body));
         }
     }
 }
@@ -250,6 +269,7 @@ impl HostResolver for TokioHostResolver {
 }
 
 struct TransportRequest {
+    format: Format,
     url: Url,
     domain: Option<String>,
     addresses: Vec<SocketAddr>,
@@ -289,7 +309,7 @@ impl HttpTransport for ReqwestTransport {
         let client = builder.build().map_err(|_| ContentError::RequestFailed)?;
         let mut response = client
             .get(request.url)
-            .header(ACCEPT, "text/html, application/xhtml+xml;q=0.9")
+            .header(ACCEPT, request.format.accept())
             .send()
             .await
             .map_err(|_| ContentError::RequestFailed)?;
@@ -315,7 +335,7 @@ impl HttpTransport for ReqwestTransport {
                 body: Vec::new(),
             });
         }
-        if !is_html_content_type(content_type.as_deref()) {
+        if !request.format.matches(content_type.as_deref()) {
             return Err(ContentError::UnsupportedContentType);
         }
         if response.headers().contains_key(CONTENT_ENCODING) {
@@ -395,14 +415,35 @@ fn is_redirect_status(status: u16) -> bool {
     )
 }
 
-fn is_html_content_type(content_type: Option<&str>) -> bool {
-    content_type
-        .and_then(|value| value.split(';').next())
-        .map(str::trim)
-        .is_some_and(|value| {
-            value.eq_ignore_ascii_case("text/html")
-                || value.eq_ignore_ascii_case("application/xhtml+xml")
-        })
+#[derive(Clone, Copy)]
+enum Format {
+    Html,
+    Json,
+}
+
+impl Format {
+    fn accept(self) -> &'static str {
+        match self {
+            Self::Html => "text/html, application/xhtml+xml;q=0.9",
+            Self::Json => "application/json",
+        }
+    }
+
+    fn matches(self, content_type: Option<&str>) -> bool {
+        let mime = content_type
+            .unwrap_or_default()
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .trim();
+        match self {
+            Self::Html => {
+                mime.eq_ignore_ascii_case("text/html")
+                    || mime.eq_ignore_ascii_case("application/xhtml+xml")
+            }
+            Self::Json => mime.eq_ignore_ascii_case("application/json"),
+        }
+    }
 }
 
 fn is_allowed_ip(address: IpAddr) -> bool {
@@ -604,6 +645,96 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn x_articles_use_only_the_status_id_and_keep_the_original_source() {
+        let url = "https://x.com/demo/status/123?s=46";
+        let resolver = Arc::new(StaticResolver {
+            address: "93.184.216.34".parse().unwrap(),
+            hosts: Mutex::default(),
+        });
+        let response = response(
+            200,
+            None,
+            Some("application/json; charset=utf-8"),
+            r#"{
+            "code":200,"tweet":{"id":"123","text":"Teaser","author":{"name":"Writer"},
+            "created_timestamp":1700000000,"article":{"title":"Long read","content":{"blocks":[
+                {"type":"header-two","text":"Section"},
+                {"type":"unstyled","text":"Body <script>test</script>"},
+                {"type":"unordered-list-item","text":"Last item"}
+            ]}}}}"#,
+        );
+        let transport = Arc::new(MockTransport {
+            responses: Mutex::new(VecDeque::from([response])),
+            requests: Mutex::default(),
+        });
+        let fetcher = SecurePageFetcher::with_components(resolver, transport.clone());
+        let doc = fetcher.fetch(url).await.unwrap();
+        assert_eq!(
+            transport.requests.lock().unwrap()[0].0,
+            "https://api.fxtwitter.com/status/123"
+        );
+        assert_eq!(doc.final_url, url);
+        assert_eq!(doc.title.as_deref(), Some("Long read"));
+        assert_eq!(doc.author.as_deref(), Some("Writer"));
+        assert_eq!(doc.published_at, Some(1700000000000));
+        assert!(doc.safe_html.contains("<h2>Section</h2>"));
+        assert!(doc.safe_html.contains("<li>Last item</li>"));
+        assert!(!doc.safe_html.contains("<script>"));
+        assert!(doc.plain_text.contains("Body"));
+        assert!(!doc.plain_text.contains("Teaser"));
+    }
+
+    #[tokio::test]
+    async fn twitter_posts_use_tweet_text() {
+        let fetcher = test_fetcher([response(
+            200,
+            None,
+            Some("application/json"),
+            r#"{"code":200,"tweet":{"id":"42","text":"Hello\nworld"}}"#,
+        )]);
+        let doc = fetcher
+            .fetch("https://mobile.twitter.com/i/web/status/42")
+            .await
+            .unwrap();
+        assert_eq!(doc.plain_text, "Hello world");
+    }
+
+    #[tokio::test]
+    async fn invalid_status_responses_fall_back_to_html() {
+        for api in [
+            response(503, None, None, ""),
+            response(
+                200,
+                None,
+                Some("application/json"),
+                r#"{"code":200,"tweet":{"id":"99","text":"Other"}}"#,
+            ),
+        ] {
+            let fetcher = test_fetcher([
+                api,
+                response(200, None, Some("text/html"), "<p>Original</p>"),
+            ]);
+            let doc = fetcher.fetch("https://x.com/i/status/42").await.unwrap();
+            assert_eq!(doc.plain_text, "Original");
+        }
+    }
+
+    #[test]
+    fn only_status_urls_use_fxtwitter() {
+        for url in [
+            "https://x.com.example/user/status/42",
+            "https://x.com/user",
+            "https://x.com/user/status/bad",
+            "https://x.com/i/article/42",
+        ] {
+            assert_eq!(
+                super::super::fxtwitter::status_id(&Url::parse(url).unwrap()),
+                None
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn redirects_are_manual_and_each_host_is_resolved() {
         let resolver = Arc::new(StaticResolver {
             address: IpAddr::from_str("93.184.216.34").expect("valid test IP"),
@@ -717,6 +848,7 @@ mod tests {
 
         let result = ReqwestTransport
             .get(TransportRequest {
+                format: Format::Html,
                 url: Url::parse(&format!("http://{address}/page")).expect("test URL parses"),
                 domain: None,
                 addresses: vec![address],
@@ -755,6 +887,7 @@ mod tests {
 
         let result = ReqwestTransport
             .get(TransportRequest {
+                format: Format::Html,
                 url: Url::parse(&format!("http://{address}/page")).expect("test URL parses"),
                 domain: None,
                 addresses: vec![address],
