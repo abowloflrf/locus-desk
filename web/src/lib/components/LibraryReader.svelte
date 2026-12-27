@@ -638,33 +638,37 @@
         <ArrowLeft data-icon="inline-start" />
         <span class="reader-back-label">{$t('Back to Library')}</span>
       </Button>
-    {:else}
-      <span class="reader-toolbar-label">{$t('Article preview')}</span>
     {/if}
 
-    <div class="reader-actions">
+    <div class="reader-tools">
       {#if item.processingStatus === 'READY' && item.contentAvailable}
         <Button
           aria-label={$t('Translate')}
           aria-pressed={translationEnabled}
           onclick={toggleTranslation}
-          size="icon"
+          size={mode === 'preview' ? 'default' : 'icon'}
           title={translationProgressCount > 0 ? translationStatusAnnouncement : $t('Translate')}
           variant={translationEnabled ? 'secondary' : 'ghost'}
         >
           {#if translationProgressCount > 0}<Spinner />{:else}<Languages />{/if}
+          {#if mode === 'preview'}<span class="reader-action-label">{$t('Translate')}</span>{/if}
         </Button>
       {/if}
       <ReaderPreferencesControl
+        align={mode === 'preview' ? 'start' : 'end'}
         onChange={updateReaderPreferences}
         preferences={readerPreferences}
       />
+    </div>
+
+    <div class="reader-actions">
       <Button
         aria-label={item.readAt ? $t('Mark as unread') : $t('Mark as read')}
         aria-pressed={Boolean(item.readAt)}
         disabled={busy}
         onclick={() => void onToggleRead(item)}
-        variant={item.readAt ? 'secondary' : 'ghost'}
+        title={item.readAt ? $t('Mark as unread') : $t('Mark as read')}
+        variant={item.readAt ? 'secondary' : mode === 'preview' ? 'outline' : 'ghost'}
       >
         <BookOpenCheck data-icon="inline-start" />
         <span class="reader-action-label">{item.readAt ? $t('Read') : $t('Mark read')}</span>
@@ -746,6 +750,9 @@
         </DropdownMenu.Root>
         <span class="reader-copy-status" role="status">{copyStatus}</span>
       </span>
+      {#if mode === 'preview'}
+        <span class="reader-divider" aria-hidden="true"></span>
+      {/if}
       {#if mode === 'preview' && onExpand && item.processingStatus === 'READY' && item.contentAvailable}
         <Button
           aria-label={$t('Open full screen')}
@@ -993,6 +1000,7 @@
     --reader-line-height: 1.82;
     --reader-column-width: 800px;
     --reader-gutter: 32px;
+    container-type: inline-size;
     width: 100%;
     min-height: 100%;
     padding: 24px var(--reader-gutter) 88px;
@@ -1030,7 +1038,7 @@
     display: flex;
     width: min(100%, 1040px);
     min-height: 36px;
-    gap: 16px;
+    gap: 10px;
     align-items: center;
     justify-content: space-between;
     margin: 0 auto 32px;
@@ -1055,14 +1063,11 @@
     margin-top: 8px;
   }
 
-  .reader-toolbar-label {
-    color: var(--muted-foreground);
-    font-size: 11px;
-    font-weight: 650;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+  .library-reader:not(.preview) .reader-tools {
+    margin-inline-start: auto;
   }
 
+  .reader-tools,
   .reader-actions {
     display: flex;
     gap: 10px;
@@ -1109,10 +1114,22 @@
     display: none;
   }
 
-  .library-reader.preview .reader-actions :global([data-slot='button']) {
-    padding-inline: 8px;
+  @media (min-width: 768px) {
+    @container (min-width: 540px) {
+      .library-reader.preview .reader-action-label {
+        display: inline;
+      }
+    }
   }
 
+  .reader-divider {
+    width: 1px;
+    height: 16px;
+    margin-inline: 6px;
+    background: var(--border);
+  }
+
+  .library-reader.preview .reader-tools,
   .library-reader.preview .reader-actions {
     gap: 4px;
   }
@@ -1145,15 +1162,16 @@
   .library-reader.preview {
     --reader-gutter: 28px;
     min-height: 0;
-    padding: 20px var(--reader-gutter) 64px;
+    padding: 0 var(--reader-gutter) 64px;
   }
 
   .library-reader.preview .reader-toolbar {
-    top: 0;
-    width: 100%;
-    padding: 8px 0;
-    margin-bottom: 30px;
-    background: var(--background);
+    width: calc(100% + 2 * var(--reader-gutter));
+    padding: 12px calc(var(--reader-gutter) - 8px);
+    margin: 0 calc(-1 * var(--reader-gutter)) 30px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    color: var(--muted-foreground);
   }
 
   .library-reader.preview .reader-heading h1 {
@@ -1437,6 +1455,7 @@
     }
 
     .reader-actions {
+    .reader-tools,
       gap: 4px;
     }
 

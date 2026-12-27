@@ -73,7 +73,6 @@ export const chineseMessages = {
   'Add link': '添加链接',
   'Save a link': '保存链接',
   'Back to Library': '返回阅读库',
-  'Article preview': '文章预览',
   'Open source': '打开原文',
   'Open in new tab': '在新标签页中打开',
   'Copy Locus article link': '复制 Locus 文章地址',

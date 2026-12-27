@@ -28,9 +28,11 @@
   const { language, t } = getLocale();
 
   let {
+    align = 'end',
     onChange,
     preferences,
   }: {
+    align?: 'start' | 'end';
     onChange: (preferences: ReaderPreferences) => void;
     preferences: ReaderPreferences;
   } = $props();
@@ -84,7 +86,7 @@
     <TypeIcon />
   </Popover.Trigger>
   <Popover.Content
-    align="end"
+    {align}
     variant="menu"
     class="max-h-[min(calc(100dvh-2rem),var(--bits-popover-content-available-height))] w-[min(20rem,calc(100vw-2rem))] gap-3 overflow-y-auto p-3"
     sideOffset={8}
@@ -237,10 +239,7 @@
               aria-labelledby="reader-translation-language-label"
             >
               {#each READER_TRANSLATION_LANGUAGES as option}
-                <DropdownMenu.RadioItem
-                  value={option.value}
-                  aria-label={$t(option.label)}
-                >
+                <DropdownMenu.RadioItem value={option.value} aria-label={$t(option.label)}>
                   {$t(option.label)}
                 </DropdownMenu.RadioItem>
               {/each}
