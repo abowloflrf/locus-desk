@@ -9,6 +9,7 @@
   import * as ToggleGroup from './ui/toggle-group';
   import { Button } from './ui/button';
   import { Spinner } from './ui/spinner';
+  import PushNotificationSettings from './PushNotificationSettings.svelte';
   import StatusMessage from './StatusMessage.svelte';
 
   const locale = getLocale(createLanguagePreference);
@@ -125,6 +126,8 @@
       <StatusMessage tone="error">{error}</StatusMessage>
       <Button variant="outline" onclick={() => void load()}>{$t('Retry language settings')}</Button>
     {/if}
+
+    <PushNotificationSettings />
   </Field.Group>
 
   {#if $saving}<p role="status" class="text-sm text-muted-foreground">{$t('Saving language…')}</p

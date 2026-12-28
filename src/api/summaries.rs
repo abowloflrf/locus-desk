@@ -21,10 +21,10 @@ pub fn router() -> Router<AppState> {
 
 #[derive(Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
-struct Summary {
-    content: String,
-    language: String,
-    content_version: i64,
+pub(crate) struct Summary {
+    pub(crate) content: String,
+    pub(crate) language: String,
+    pub(crate) content_version: i64,
 }
 
 async fn read(
@@ -116,7 +116,18 @@ async fn generate(
     context: RequestContext,
     Path(uid): Path<String>,
 ) -> AppResult<Json<Summary>> {
-    let article = library::get_content(state.pool(), context.workspace_id, &uid).await?;
+    Ok(Json(
+        generate_for_user(state.pool(), context.workspace_id, context.user_id, &uid).await?,
+    ))
+}
+
+pub(crate) async fn generate_for_user(
+    pool: &sqlx::SqlitePool,
+    workspace_id: i64,
+    user_id: i64,
+    uid: &str,
+) -> AppResult<Summary> {
+    let article = library::get_content(pool, workspace_id, uid).await?;
     let text = article.plain_text.trim();
     if text.is_empty() {
         return Err(AppError::validation(
@@ -127,14 +138,14 @@ async fn generate(
     let (base_url, model, key): (String, String, String) = sqlx::query_as(
         "SELECT base_url, model, api_key FROM ai_settings WHERE workspace_id = ? AND user_id = ?",
     )
-    .bind(context.workspace_id)
-    .bind(context.user_id)
-    .fetch_optional(state.pool())
+    .bind(workspace_id)
+    .bind(user_id)
+    .fetch_optional(pool)
     .await?
     .ok_or_else(|| {
         AppError::validation("Configure an AI model in Settings before generating a summary.")
     })?;
-    let language = settings::language(state.pool(), context.user_id).await?;
+    let language = settings::language(pool, user_id).await?;
     let completion = settings::complete(
         &base_url,
         &model,
@@ -168,18 +179,18 @@ async fn generate(
          JOIN library_items li ON li.object_id = o.id AND li.workspace_id = o.workspace_id
          WHERE o.uid = ? AND o.workspace_id = ? AND li.content_version = ?
          ON CONFLICT (object_id, user_id) DO UPDATE SET content_version = excluded.content_version, language = excluded.language, content = excluded.content"
-    ).bind(context.user_id).bind(&language).bind(&content).bind(&uid).bind(context.workspace_id)
-        .bind(article.content_version).execute(state.pool()).await?;
+    ).bind(user_id).bind(&language).bind(&content).bind(uid).bind(workspace_id)
+        .bind(article.content_version).execute(pool).await?;
     if result.rows_affected() == 0 {
         return Err(AppError::conflict(
             "The article changed while generating its summary. Please try again.",
         ));
     }
-    Ok(Json(Summary {
+    Ok(Summary {
         content,
         language,
         content_version: i64::from(article.content_version),
-    }))
+    })
 }
 
 #[cfg(test)]

@@ -631,6 +631,50 @@ describe('LibraryReader', () => {
       else Reflect.deleteProperty(navigator, 'clipboard');
     }
   });
+
+  it('exposes archive and delete actions inside the article actions menu', async () => {
+    const onToggleArchive = vi.fn();
+    const onDelete = vi.fn();
+    const article = libraryItem({ title: 'Readable design notes' });
+    const { component, target } = mountReader({
+      item: article,
+      onToggleArchive,
+      onDelete,
+    });
+
+    try {
+      const moreButton = await vi.waitFor(() => {
+        const button = target.querySelector<HTMLButtonElement>(
+          'button[aria-label="More article actions"]',
+        );
+        expect(button).not.toBeNull();
+        return button!;
+      });
+      moreButton.click();
+      const archiveItem = await vi.waitFor(() => {
+        const entry = document.querySelector<HTMLElement>(
+          '[aria-label="Archive Readable design notes"]',
+        );
+        expect(entry).not.toBeNull();
+        return entry!;
+      });
+      archiveItem.click();
+      expect(onToggleArchive).toHaveBeenCalledWith(article);
+
+      moreButton.click();
+      const deleteItem = await vi.waitFor(() => {
+        const entry = document.querySelector<HTMLElement>(
+          '[aria-label="Delete Readable design notes"]',
+        );
+        expect(entry).not.toBeNull();
+        return entry!;
+      });
+      deleteItem.click();
+      expect(onDelete).toHaveBeenCalledWith(article);
+    } finally {
+      await unmount(component);
+    }
+  });
 });
 
 function mountReader(
@@ -639,8 +683,10 @@ function mountReader(
     item?: LibraryItem;
     onBack?: () => void;
     onAcceptRefresh?: (item: LibraryItem) => void;
+    onDelete?: (item: LibraryItem) => void;
     onDiscardRefresh?: (item: LibraryItem) => void;
     onRetry?: (item: LibraryItem) => void;
+    onToggleArchive?: (item: LibraryItem) => void;
   } = {},
 ): {
   component: ReturnType<typeof mount>;
@@ -655,8 +701,10 @@ function mountReader(
       item: overrides.item ?? libraryItem(),
       onBack: overrides.onBack ?? vi.fn(),
       onAcceptRefresh: overrides.onAcceptRefresh,
+      onDelete: overrides.onDelete,
       onDiscardRefresh: overrides.onDiscardRefresh,
       onRetry: overrides.onRetry,
+      onToggleArchive: overrides.onToggleArchive,
       onToggleRead: vi.fn(),
       timeZone: 'Asia/Singapore',
     },

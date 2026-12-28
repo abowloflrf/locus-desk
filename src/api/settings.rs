@@ -66,6 +66,7 @@ struct AiSettings {
     base_url: String,
     model: String,
     has_api_key: bool,
+    auto_summarize: bool,
 }
 
 #[derive(Deserialize)]
@@ -75,6 +76,8 @@ struct SaveSettings {
     model: String,
     // Omitted keys preserve the saved credential; empty keys clear it.
     api_key: Option<String>,
+    #[serde(default)]
+    auto_summarize: bool,
 }
 
 async fn read(
@@ -82,7 +85,7 @@ async fn read(
     context: SessionContext,
 ) -> AppResult<Json<AiSettings>> {
     let settings = sqlx::query_as::<_, AiSettings>(
-        "SELECT base_url, model, api_key != '' AS has_api_key FROM ai_settings WHERE workspace_id = ? AND user_id = ?",
+        "SELECT base_url, model, api_key != '' AS has_api_key, auto_summarize != 0 AS auto_summarize FROM ai_settings WHERE workspace_id = ? AND user_id = ?",
     ).bind(context.workspace_id).bind(context.user_id).fetch_optional(state.pool()).await?;
     Ok(Json(settings.unwrap_or_default()))
 }
@@ -96,12 +99,13 @@ async fn save(
     let base_url = input.base_url.trim().trim_end_matches('/');
     let model = input.model.trim();
     let api_key = input.api_key.as_deref().map(str::trim);
+    let auto_summarize = i64::from(input.auto_summarize);
     let settings = sqlx::query_as::<_, AiSettings>(
-        "INSERT INTO ai_settings (workspace_id, user_id, base_url, model, api_key) VALUES (?, ?, ?, ?, COALESCE(?, ''))
+        "INSERT INTO ai_settings (workspace_id, user_id, base_url, model, api_key, auto_summarize) VALUES (?, ?, ?, ?, COALESCE(?, ''), ?)
          ON CONFLICT (workspace_id, user_id) DO UPDATE SET base_url = excluded.base_url, model = excluded.model, api_key = CASE WHEN ? IS NULL AND ai_settings.base_url = excluded.base_url
-                        THEN ai_settings.api_key ELSE excluded.api_key END
-         RETURNING base_url, model, api_key != '' AS has_api_key",
-    ).bind(context.workspace_id).bind(context.user_id).bind(base_url).bind(model).bind(api_key).bind(api_key)
+                        THEN ai_settings.api_key ELSE excluded.api_key END, auto_summarize = excluded.auto_summarize
+         RETURNING base_url, model, api_key != '' AS has_api_key, auto_summarize != 0 AS auto_summarize",
+    ).bind(context.workspace_id).bind(context.user_id).bind(base_url).bind(model).bind(api_key).bind(auto_summarize).bind(api_key)
     .fetch_one(state.pool()).await?;
     Ok(Json(settings))
 }

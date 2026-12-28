@@ -1239,6 +1239,7 @@ dependencies = [
  "mime_guess",
  "pulldown-cmark",
  "reqwest",
+ "ring",
  "rust-embed",
  "scraper",
  "serde",

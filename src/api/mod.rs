@@ -1,8 +1,9 @@
 mod auth;
 mod library;
 mod notes;
+mod push;
 mod settings;
-mod summaries;
+pub(crate) mod summaries;
 mod tasks;
 mod tokens;
 mod translation_settings;
@@ -36,6 +37,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(notes::router())
         .merge(tasks::router())
         .merge(settings::router())
+        .merge(push::router())
         .merge(tokens::router())
         .merge(summaries::router())
         .merge(translation_settings::router())

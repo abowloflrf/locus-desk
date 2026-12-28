@@ -1,16 +1,18 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
 use ulid::Ulid;
 use url::Url;
 
 use crate::{
+    api::summaries,
     content::{
         ExtractedDocument, MAX_READER_BYTES, MAX_SOURCE_BYTES, PageFetcher, SecurePageFetcher,
     },
     error::{AppError, AppResult},
     hash::sha256_hex,
+    push::{self, NotificationPayload},
     state::AppState,
 };
 
@@ -23,6 +25,20 @@ const MAX_AUTHOR_CHARACTERS: usize = 500;
 const MAX_EXCERPT_BYTES: usize = 65_536;
 const SHRINK_REVIEW_MINIMUM_SAVED_BYTES: i64 = 1_024;
 const SHRINK_REVIEW_PERCENT: i64 = 60;
+const MAX_CONCURRENT_AUTO_SUMMARIES: usize = 2;
+
+#[derive(Clone, Debug)]
+pub(crate) struct CompletedFirstFetch {
+    pub(crate) workspace_id: i64,
+    pub(crate) object_id: i64,
+    pub(crate) uid: String,
+    pub(crate) title: String,
+}
+
+struct ProcessOutcome {
+    processed: bool,
+    first_ready: Option<CompletedFirstFetch>,
+}
 
 #[derive(Debug, FromRow)]
 struct ClaimedJob {
@@ -76,6 +92,7 @@ pub(crate) async fn enqueue_library_fetch(
 pub async fn run_worker(state: AppState, mut shutdown: watch::Receiver<bool>) {
     let worker_id = Ulid::generate().to_string();
     let fetcher = SecurePageFetcher::default();
+    let summary_gate = Arc::new(Semaphore::new(MAX_CONCURRENT_AUTO_SUMMARIES));
 
     loop {
         if *shutdown.borrow() {
@@ -86,8 +103,27 @@ pub async fn run_worker(state: AppState, mut shutdown: watch::Receiver<bool>) {
         })
         .await
         {
-            Ok(true) => continue,
-            Ok(false) => {
+            Ok(outcome) => {
+                if let Some(article) = outcome.first_ready {
+                    let state = state.clone();
+                    let gate = Arc::clone(&summary_gate);
+                    tokio::spawn(async move {
+                        let Ok(_permit) = gate.acquire_owned().await else {
+                            return;
+                        };
+                        let now_ms = state.clock().now().timestamp_millis();
+                        run_auto_summary_and_notify(
+                            state.pool(),
+                            state.config().vapid_subject(),
+                            now_ms,
+                            &article,
+                        )
+                        .await;
+                    });
+                }
+                if outcome.processed {
+                    continue;
+                }
                 if wait_or_shutdown(&mut shutdown, IDLE_POLL_INTERVAL).await {
                     break;
                 }
@@ -102,6 +138,96 @@ pub async fn run_worker(state: AppState, mut shutdown: watch::Receiver<bool>) {
     }
 }
 
+pub(crate) async fn run_auto_summary_and_notify(
+    pool: &SqlitePool,
+    vapid_subject: &str,
+    now_ms: i64,
+    article: &CompletedFirstFetch,
+) {
+    let users = match sqlx::query_scalar::<_, i64>(
+        r#"
+        SELECT s.user_id
+        FROM ai_settings s
+        WHERE s.workspace_id = ?
+          AND s.auto_summarize != 0
+          AND s.base_url <> ''
+          AND s.model <> ''
+          AND NOT EXISTS (
+            SELECT 1 FROM article_summaries existing
+            WHERE existing.object_id = ?
+              AND existing.workspace_id = s.workspace_id
+              AND existing.user_id = s.user_id
+          )
+        "#,
+    )
+    .bind(article.workspace_id)
+    .bind(article.object_id)
+    .fetch_all(pool)
+    .await
+    {
+        Ok(users) => users,
+        Err(error) => {
+            tracing::warn!(uid = %article.uid, error = %error, "failed to load auto-summary targets");
+            return;
+        }
+    };
+
+    for user_id in users {
+        match summaries::generate_for_user(pool, article.workspace_id, user_id, &article.uid).await
+        {
+            Ok(summary) => {
+                let title = sqlx::query_scalar::<_, String>(
+                    "SELECT title FROM library_items WHERE object_id = ? AND workspace_id = ?",
+                )
+                .bind(article.object_id)
+                .bind(article.workspace_id)
+                .fetch_optional(pool)
+                .await
+                .ok()
+                .flatten()
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| article.title.clone());
+                let payload = NotificationPayload::for_article_summary(
+                    &article.uid,
+                    &title,
+                    &summary.content,
+                );
+                match push::send_to_user(
+                    pool,
+                    article.workspace_id,
+                    user_id,
+                    vapid_subject,
+                    &payload,
+                    now_ms,
+                )
+                .await
+                {
+                    Ok(report) => tracing::info!(
+                        uid = %article.uid,
+                        sent = report.sent,
+                        failed = report.failed,
+                        removed = report.removed,
+                        "auto-summary push notifications processed"
+                    ),
+                    Err(error) => tracing::warn!(
+                        uid = %article.uid,
+                        error = %error,
+                        "auto-summary push notification failed"
+                    ),
+                }
+            }
+            Err(error) => {
+                tracing::warn!(
+                    uid = %article.uid,
+                    user_id,
+                    error = %error,
+                    "automatic article summary failed"
+                );
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) async fn process_one<F: PageFetcher + ?Sized>(
     pool: &SqlitePool,
@@ -109,7 +235,21 @@ pub(crate) async fn process_one<F: PageFetcher + ?Sized>(
     worker_id: &str,
     now: i64,
 ) -> AppResult<bool> {
-    process_one_with_now(pool, fetcher, worker_id, || now).await
+    Ok(process_one_with_now(pool, fetcher, worker_id, || now)
+        .await?
+        .processed)
+}
+
+#[cfg(test)]
+pub(crate) async fn process_one_capturing_first_ready<F: PageFetcher + ?Sized>(
+    pool: &SqlitePool,
+    fetcher: &F,
+    worker_id: &str,
+    now: i64,
+) -> AppResult<Option<CompletedFirstFetch>> {
+    Ok(process_one_with_now(pool, fetcher, worker_id, || now)
+        .await?
+        .first_ready)
 }
 
 async fn process_one_with_now<F, N>(
@@ -117,14 +257,17 @@ async fn process_one_with_now<F, N>(
     fetcher: &F,
     worker_id: &str,
     mut now: N,
-) -> AppResult<bool>
+) -> AppResult<ProcessOutcome>
 where
     F: PageFetcher + ?Sized,
     N: FnMut() -> i64,
 {
     let claim_time = now();
     let Some(job) = claim_next(pool, worker_id, claim_time).await? else {
-        return Ok(false);
+        return Ok(ProcessOutcome {
+            processed: false,
+            first_ready: None,
+        });
     };
     if job.attempt_count > job.max_attempts {
         let finished_at = now();
@@ -136,7 +279,10 @@ where
             "Fetch stopped after the final worker lease expired",
         )
         .await?;
-        return Ok(true);
+        return Ok(ProcessOutcome {
+            processed: true,
+            first_ready: None,
+        });
     }
 
     let target = sqlx::query_as::<_, LibraryFetchTarget>(
@@ -157,31 +303,39 @@ where
 
     let Some(target) = target else {
         mark_obsolete(pool, &job, worker_id, now()).await?;
-        return Ok(true);
+        return Ok(ProcessOutcome {
+            processed: true,
+            first_ready: None,
+        });
     };
 
+    let mut first_ready = None;
     match fetcher.fetch(&target.normalized_url).await {
         Ok(document) => {
             let finished_at = now();
-            if let Err(error) =
-                complete_claimed_job(pool, &job, worker_id, document, finished_at).await
-            {
-                tracing::error!(job_uid = %job.uid, error = %error, "Library content could not be stored");
-                fail_claimed_job(
-                    pool,
-                    &job,
-                    worker_id,
-                    finished_at,
-                    "The extracted page content could not be stored",
-                )
-                .await?;
+            match complete_claimed_job(pool, &job, worker_id, document, finished_at).await {
+                Ok(completed) => first_ready = completed,
+                Err(error) => {
+                    tracing::error!(job_uid = %job.uid, error = %error, "Library content could not be stored");
+                    fail_claimed_job(
+                        pool,
+                        &job,
+                        worker_id,
+                        finished_at,
+                        "The extracted page content could not be stored",
+                    )
+                    .await?;
+                }
             }
         }
         Err(error) => {
             fail_claimed_job(pool, &job, worker_id, now(), error.public_message()).await?;
         }
     }
-    Ok(true)
+    Ok(ProcessOutcome {
+        processed: true,
+        first_ready,
+    })
 }
 
 async fn claim_next(pool: &SqlitePool, worker_id: &str, now: i64) -> AppResult<Option<ClaimedJob>> {
@@ -224,12 +378,12 @@ async fn complete_claimed_job(
     worker_id: &str,
     document: ExtractedDocument,
     now: i64,
-) -> AppResult<()> {
+) -> AppResult<Option<CompletedFirstFetch>> {
     validate_extracted_document(&document)?;
     let mut transaction = pool.begin().await?;
     if !extend_claim(&mut transaction, job, worker_id, now).await? {
         transaction.rollback().await?;
-        return Ok(());
+        return Ok(None);
     }
 
     let current = sqlx::query_as::<_, (i64, i64, i64)>(
@@ -456,8 +610,29 @@ async fn complete_claimed_job(
     };
     if result.rows_affected() != 1 {
         transaction.rollback().await?;
-        return Ok(());
+        return Ok(None);
     }
+
+    let first_ready = if current.is_none()
+        && !requires_review
+        && !document.plain_text.trim().is_empty()
+    {
+        let object_uid = sqlx::query_scalar::<_, String>(
+            "SELECT uid FROM objects WHERE id = ? AND workspace_id = ? AND object_type = 'LIBRARY_ITEM'",
+        )
+        .bind(job.object_id)
+        .bind(job.workspace_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        object_uid.map(|uid| CompletedFirstFetch {
+            workspace_id: job.workspace_id,
+            object_id: job.object_id,
+            uid,
+            title: title.to_owned(),
+        })
+    } else {
+        None
+    };
 
     sqlx::query(
         "UPDATE objects SET updated_at = MAX(updated_at, ?) WHERE id = ? AND workspace_id = ? AND object_type = 'LIBRARY_ITEM'",
@@ -486,7 +661,7 @@ async fn complete_claimed_job(
     cleanup_orphan_blobs(&mut transaction, job.workspace_id).await?;
     transaction.commit().await?;
     tracing::info!(job_uid = %job.uid, "Library content fetch completed");
-    Ok(())
+    Ok(first_ready)
 }
 
 async fn fail_claimed_job(
@@ -1339,6 +1514,7 @@ mod tests {
             })
             .await
             .unwrap()
+            .processed
         );
 
         let (status, updated_at, run_after) = sqlx::query_as::<_, (String, i64, i64)>(

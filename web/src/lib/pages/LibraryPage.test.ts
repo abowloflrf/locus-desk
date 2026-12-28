@@ -815,6 +815,112 @@ describe('LibraryPage', () => {
       else Reflect.deleteProperty(navigator, 'clipboard');
     }
   });
+
+  it('shows a truncated article title in the delete confirmation dialog and supports deleting from the reader', async () => {
+    installDialogPolyfill();
+    const longTitle =
+      'An extraordinarily long article title that should be cleanly truncated before stretching the confirmation modal';
+    const ready = item('long-1', longTitle, {
+      contentAvailable: true,
+      contentVersion: 1,
+      processingStatus: 'READY',
+    });
+    vi.mocked(listLibraryItems)
+      .mockResolvedValueOnce(page([ready]))
+      .mockResolvedValue(page([]));
+    vi.mocked(getLibraryItem).mockResolvedValue(ready);
+    vi.mocked(deleteLibraryItem).mockResolvedValue();
+    const onLeaveArticle = vi.fn();
+    const target = document.createElement('div');
+    document.body.append(target);
+    const component = mount(LibraryPage, {
+      props: { articleUid: 'long-1', onLeaveArticle, session },
+      target,
+    });
+
+    try {
+      const moreButton = await vi.waitFor(() => {
+        const button = target.querySelector<HTMLButtonElement>(
+          'button[aria-label="More article actions"]',
+        );
+        expect(button).not.toBeNull();
+        return button!;
+      });
+      moreButton.click();
+      const deleteAction = await vi.waitFor(() => {
+        const entry = document.body.querySelector<HTMLElement>(
+          `[aria-label="Delete ${longTitle}"]`,
+        );
+        expect(entry).not.toBeNull();
+        return entry!;
+      });
+      deleteAction.click();
+      await waitForDialog(true);
+
+      const description = document.body.querySelector<HTMLElement>(
+        '[data-slot="alert-dialog-description"]',
+      )?.textContent;
+      expect(description).toContain('“An extraordinarily long article title that shoul…”');
+      expect(description).not.toContain('stretching the confirmation modal');
+
+      const confirm = document.body.querySelector<HTMLButtonElement>(
+        '[data-slot="alert-dialog-action"]',
+      )!;
+      confirm.click();
+      await waitForDialog(false);
+      expect(deleteLibraryItem).toHaveBeenCalledWith('long-1');
+      expect(onLeaveArticle).toHaveBeenCalledTimes(1);
+    } finally {
+      await unmount(component);
+      uninstallDialogPolyfill();
+    }
+  });
+
+  it('archives an opened article from the reader and returns to Library', async () => {
+    const ready = item('open-1', 'Opened article', {
+      contentAvailable: true,
+      contentVersion: 1,
+      processingStatus: 'READY',
+    });
+    vi.mocked(listLibraryItems)
+      .mockResolvedValueOnce(page([ready]))
+      .mockResolvedValue(page([]));
+    vi.mocked(getLibraryItem).mockResolvedValue(ready);
+    vi.mocked(updateLibraryItem).mockResolvedValue({ ...ready, status: 'ARCHIVED' });
+    const onLeaveArticle = vi.fn();
+    const target = document.createElement('div');
+    document.body.append(target);
+    const component = mount(LibraryPage, {
+      props: { articleUid: 'open-1', onLeaveArticle, session },
+      target,
+    });
+
+    try {
+      const moreButton = await vi.waitFor(() => {
+        const button = target.querySelector<HTMLButtonElement>(
+          'button[aria-label="More article actions"]',
+        );
+        expect(button).not.toBeNull();
+        return button!;
+      });
+      moreButton.click();
+      const archiveAction = await vi.waitFor(() => {
+        const entry = document.body.querySelector<HTMLElement>(
+          '[aria-label="Archive Opened article"]',
+        );
+        expect(entry).not.toBeNull();
+        return entry!;
+      });
+      archiveAction.click();
+
+      await vi.waitFor(() =>
+        expect(updateLibraryItem).toHaveBeenCalledWith('open-1', { status: 'ARCHIVED' }),
+      );
+      await vi.waitFor(() => expect(onLeaveArticle).toHaveBeenCalledTimes(1));
+    } finally {
+      await unmount(component);
+    }
+  });
 });
 
 function mountPage(onImmersiveChange?: (open: boolean) => void): {

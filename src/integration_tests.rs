@@ -1589,7 +1589,10 @@ async fn ai_settings_require_auth_and_preserve_private_keys() {
     );
     let (cookie, _) = app.login().await;
     let empty = response_json(app.request(Method::GET, path, Some(&cookie), None).await).await;
-    assert_eq!(empty, json!({"baseUrl":"", "model":"", "hasApiKey":false}));
+    assert_eq!(
+        empty,
+        json!({"baseUrl":"", "model":"", "hasApiKey":false, "autoSummarize":false})
+    );
     for payload in [
         json!({"baseUrl":"https://models.example/v1/", "model":" model-a ", "apiKey":"private-test-key"}),
         json!({"baseUrl":"https://models.example/v1", "model":"model-b"}),
@@ -1627,7 +1630,7 @@ async fn ai_settings_require_auth_and_preserve_private_keys() {
     let saved = response_json(app.request(Method::GET, path, Some(&cookie), None).await).await;
     assert_eq!(
         saved,
-        json!({"baseUrl":"https://models.example/v1", "model":"model-b", "hasApiKey":true})
+        json!({"baseUrl":"https://models.example/v1", "model":"model-b", "hasApiKey":true, "autoSummarize":false})
     );
     let response = app
         .request(
@@ -2304,4 +2307,281 @@ async fn api_tokens_authenticate_external_clients_and_enforce_session_boundaries
         )
         .await;
     assert_eq!(replacement.status(), StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn auto_summary_runs_on_first_extraction_and_pushes_notification() {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    use async_trait::async_trait;
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use ring::{
+        agreement::{self, EphemeralPrivateKey},
+        rand::{SecureRandom, SystemRandom},
+    };
+
+    use crate::content::{ContentError, ExtractedDocument, ExtractionQuality, PageFetcher};
+
+    struct StaticFetcher(String);
+
+    #[async_trait]
+    impl PageFetcher for StaticFetcher {
+        async fn fetch(&self, url: &str) -> Result<ExtractedDocument, ContentError> {
+            let safe_html = format!("<article><p>{}</p></article>", self.0);
+            let content_hash = crate::hash::sha256_hex(safe_html.as_bytes());
+            Ok(ExtractedDocument {
+                final_url: url.to_owned(),
+                canonical_url: Some(url.to_owned()),
+                title: Some("Systems Design Note".to_owned()),
+                author: None,
+                published_at: None,
+                excerpt: "Short excerpt".to_owned(),
+                source_html: format!(
+                    "<html><body><article><p>{}</p></article></body></html>",
+                    self.0
+                )
+                .into_bytes(),
+                safe_html,
+                plain_text: self.0.clone(),
+                content_hash,
+                quality: ExtractionQuality::default(),
+            })
+        }
+    }
+
+    let test = TestApp::new().await;
+    let (cookie, _) = test.login().await;
+
+    // Mock LLM summary provider.
+    let llm_calls = Arc::new(AtomicUsize::new(0));
+    let llm_counter = Arc::clone(&llm_calls);
+    let llm_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let llm_addr = llm_listener.local_addr().unwrap();
+    let llm_app = Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move || {
+            let counter = Arc::clone(&llm_counter);
+            async move {
+                counter.fetch_add(1, Ordering::SeqCst);
+                (
+                    [("content-type", "text/event-stream")],
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"Core **conclusion**.\\n\\n- **Point one** with `vapid`\\n- Point two\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+                )
+            }
+        }),
+    );
+    let llm_server = tokio::spawn(async move { axum::serve(llm_listener, llm_app).await.unwrap() });
+
+    // Mock Push endpoint (behaves like APNs web.push.apple.com).
+    let push_received = Arc::new(Mutex::new(Vec::<(String, String, Vec<u8>)>::new()));
+    let push_capture = Arc::clone(&push_received);
+    let push_status = Arc::new(AtomicUsize::new(201));
+    let push_status_ref = Arc::clone(&push_status);
+    let push_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let push_addr = push_listener.local_addr().unwrap();
+    let push_app = Router::new().route(
+        "/sub/device-1",
+        axum::routing::post(
+            move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
+                let capture = Arc::clone(&push_capture);
+                let status_code = push_status_ref.load(Ordering::SeqCst) as u16;
+                async move {
+                    let auth = headers
+                        .get(header::AUTHORIZATION)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or_default()
+                        .to_owned();
+                    let encoding = headers
+                        .get(header::CONTENT_ENCODING)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or_default()
+                        .to_owned();
+                    capture
+                        .lock()
+                        .unwrap()
+                        .push((auth, encoding, body.to_vec()));
+                    StatusCode::from_u16(status_code).unwrap()
+                }
+            },
+        ),
+    );
+    let push_server =
+        tokio::spawn(async move { axum::serve(push_listener, push_app).await.unwrap() });
+
+    // Configure AI summary model with autoSummarize enabled.
+    let saved_ai = test
+        .request(
+            Method::PUT,
+            "/api/v1/settings/ai",
+            Some(&cookie),
+            Some(json!({
+                "baseUrl": format!("http://{llm_addr}/v1"),
+                "model": "summary-model",
+                "apiKey": "test-key",
+                "autoSummarize": true
+            })),
+        )
+        .await;
+    assert_eq!(saved_ai.status(), StatusCode::OK);
+    assert_eq!(response_json(saved_ai).await["autoSummarize"], true);
+
+    // Fetch VAPID key and subscribe mock device.
+    let status = response_json(
+        test.request(Method::GET, "/api/v1/push/status", Some(&cookie), None)
+            .await,
+    )
+    .await;
+    let vapid_public = status["vapidPublicKey"].as_str().unwrap().to_owned();
+    assert!(!vapid_public.is_empty());
+
+    let rng = SystemRandom::new();
+    let ua_private = EphemeralPrivateKey::generate(&agreement::ECDH_P256, &rng).unwrap();
+    let ua_public = ua_private.compute_public_key().unwrap();
+    let mut auth_secret = [0_u8; 16];
+    rng.fill(&mut auth_secret).unwrap();
+
+    let subscribed = test
+        .request(
+            Method::POST,
+            "/api/v1/push/subscriptions",
+            Some(&cookie),
+            Some(json!({
+                "endpoint": format!("http://{push_addr}/sub/device-1"),
+                "p256dh": URL_SAFE_NO_PAD.encode(ua_public.as_ref()),
+                "auth": URL_SAFE_NO_PAD.encode(auth_secret),
+            })),
+        )
+        .await;
+    assert_eq!(subscribed.status(), StatusCode::CREATED);
+    assert_eq!(response_json(subscribed).await["subscriptionCount"], 1);
+
+    // API tokens must not access push management endpoints.
+    let token_res = response_json(
+        test.request(
+            Method::POST,
+            "/api/v1/tokens",
+            Some(&cookie),
+            Some(json!({"name": "Clipper"})),
+        )
+        .await,
+    )
+    .await;
+    let bearer = format!("Bearer {}", token_res["token"].as_str().unwrap());
+    let push_via_token = test
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/v1/push/status")
+                .header(header::HOST, TEST_HOST)
+                .header(header::AUTHORIZATION, &bearer)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(push_via_token.status(), StatusCode::FORBIDDEN);
+
+    // Save a new article, run first fetch, then run auto-summary + push.
+    let item = response_json(
+        test.request(
+            Method::POST,
+            "/api/v1/library",
+            Some(&cookie),
+            Some(json!({"url": "https://example.com/auto-summary-article"})),
+        )
+        .await,
+    )
+    .await;
+    let uid = item["uid"].as_str().unwrap().to_owned();
+
+    let fetcher =
+        StaticFetcher("This article explains end-to-end encrypted Web Push delivery.".to_owned());
+    let now = test.state.clock().now().timestamp_millis();
+    let first_ready = crate::jobs::process_one_capturing_first_ready(
+        test.state.pool(),
+        &fetcher,
+        "test-worker",
+        now,
+    )
+    .await
+    .unwrap()
+    .expect("first extraction should return article metadata for auto-summary");
+    assert_eq!(first_ready.uid, uid);
+
+    crate::jobs::run_auto_summary_and_notify(
+        test.state.pool(),
+        test.state.config().vapid_subject(),
+        now,
+        &first_ready,
+    )
+    .await;
+
+    // Summary persisted and push delivered with VAPID + aes128gcm.
+    assert_eq!(llm_calls.load(Ordering::SeqCst), 1);
+    let summary = response_json(
+        test.request(
+            Method::GET,
+            &format!("/api/v1/library/{uid}/summary"),
+            Some(&cookie),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert!(
+        summary["content"]
+            .as_str()
+            .unwrap()
+            .contains("Core **conclusion**.")
+    );
+
+    {
+        let messages = push_received.lock().unwrap();
+        assert_eq!(messages.len(), 1);
+        assert!(messages[0].0.starts_with("vapid t="));
+        assert!(messages[0].0.ends_with(&format!(", k={vapid_public}")));
+        assert_eq!(messages[0].1, "aes128gcm");
+        assert!(messages[0].2.len() > 86 && messages[0].2.len() < 4096);
+    }
+
+    // Re-fetching an existing article does NOT trigger first-fetch auto-summary again.
+    let retry = test
+        .request(
+            Method::POST,
+            &format!("/api/v1/library/{uid}/retry"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(retry.status(), StatusCode::ACCEPTED);
+    let second_ready = crate::jobs::process_one_capturing_first_ready(
+        test.state.pool(),
+        &fetcher,
+        "test-worker",
+        now + 1000,
+    )
+    .await
+    .unwrap();
+    assert!(second_ready.is_none());
+
+    // 410 Gone from push service removes the expired subscription automatically.
+    push_status.store(410, Ordering::SeqCst);
+    let test_push = test
+        .request(Method::POST, "/api/v1/push/test", Some(&cookie), None)
+        .await;
+    assert_eq!(test_push.status(), StatusCode::BAD_GATEWAY);
+    let status_after = response_json(
+        test.request(Method::GET, "/api/v1/push/status", Some(&cookie), None)
+            .await,
+    )
+    .await;
+    assert_eq!(status_after["subscriptionCount"], 0);
+
+    llm_server.abort();
+    push_server.abort();
 }

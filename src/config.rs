@@ -11,6 +11,8 @@ use chrono_tz::Tz;
 
 const DEFAULT_BIND: &str = "127.0.0.1:7310";
 const DEFAULT_TIMEZONE: &str = "Asia/Singapore";
+// Apple APNs (web.push.apple.com) rejects `.local` / `localhost` VAPID subjects with HTTP 403 BadJwtToken.
+pub const DEFAULT_VAPID_SUBJECT: &str = "https://github.com/abowloflrf/locus-desk";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AppEnvironment {
@@ -49,6 +51,7 @@ pub struct Config {
     admin_username: Option<String>,
     admin_password: Option<String>,
     cookie_secure: bool,
+    vapid_subject: String,
 }
 
 impl Config {
@@ -80,6 +83,11 @@ impl Config {
         let timezone = Tz::from_str(&timezone_value)
             .map_err(|_| ConfigError::InvalidTimezone(timezone_value))?;
 
+        let vapid_subject = match optional_env("APP_VAPID_SUBJECT")? {
+            Some(value) if !value.trim().is_empty() => validate_vapid_subject(&value)?,
+            _ => DEFAULT_VAPID_SUBJECT.to_owned(),
+        };
+
         Ok(Self {
             environment,
             bind,
@@ -88,6 +96,7 @@ impl Config {
             admin_username: optional_env("APP_ADMIN_USERNAME")?,
             admin_password: optional_env("APP_ADMIN_PASSWORD")?,
             cookie_secure: parse_bool_env("APP_COOKIE_SECURE", false)?,
+            vapid_subject,
         })
     }
 
@@ -106,6 +115,7 @@ impl Config {
             admin_username: Some(username.into()),
             admin_password: Some(password.into()),
             cookie_secure: false,
+            vapid_subject: DEFAULT_VAPID_SUBJECT.to_owned(),
         }
     }
 
@@ -150,6 +160,64 @@ impl Config {
     pub const fn cookie_secure(&self) -> bool {
         self.cookie_secure
     }
+
+    pub fn vapid_subject(&self) -> &str {
+        &self.vapid_subject
+    }
+}
+
+pub fn validate_vapid_subject(input: &str) -> Result<String, ConfigError> {
+    let trimmed = input.trim();
+    if let Some(address) = trimmed.strip_prefix("mailto:") {
+        if is_valid_mailto_address(address) {
+            return Ok(trimmed.to_owned());
+        }
+        return Err(ConfigError::InvalidVapidSubject(trimmed.to_owned()));
+    }
+    if let Ok(url) = url::Url::parse(trimmed)
+        && url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && let Some(url::Host::Domain(domain)) = url.host()
+        && is_public_domain(domain)
+    {
+        return Ok(trimmed.to_owned());
+    }
+    Err(ConfigError::InvalidVapidSubject(trimmed.to_owned()))
+}
+
+fn is_valid_mailto_address(address: &str) -> bool {
+    if address.is_empty()
+        || address.chars().any(char::is_whitespace)
+        || address.contains(['<', '>', ',', ';'])
+    {
+        return false;
+    }
+    let Some((local, domain)) = address.split_once('@') else {
+        return false;
+    };
+    !local.is_empty() && !domain.contains('@') && is_public_domain(domain)
+}
+
+fn is_public_domain(domain: &str) -> bool {
+    let normalized = domain.trim_end_matches('.').to_ascii_lowercase();
+    if normalized.is_empty()
+        || !normalized.contains('.')
+        || normalized == "localhost"
+        || normalized.ends_with(".local")
+        || normalized.ends_with(".localhost")
+        || normalized.parse::<std::net::IpAddr>().is_ok()
+    {
+        return false;
+    }
+    normalized.split('.').all(|label| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    })
 }
 
 fn optional_env(name: &'static str) -> Result<Option<String>, ConfigError> {
@@ -177,6 +245,7 @@ pub enum ConfigError {
     InvalidEnvironment(String),
     InvalidBind(AddrParseError),
     InvalidTimezone(String),
+    InvalidVapidSubject(String),
     InvalidBoolean(&'static str, String),
     InvalidUnicode(&'static str, env::VarError),
     EmptyDataDir,
@@ -196,6 +265,12 @@ impl Display for ConfigError {
                 write!(
                     formatter,
                     "APP_TIMEZONE is not a valid IANA timezone: {value:?}"
+                )
+            }
+            Self::InvalidVapidSubject(value) => {
+                write!(
+                    formatter,
+                    "APP_VAPID_SUBJECT must be an https:// URL or mailto: address with a public domain; got {value:?}"
                 )
             }
             Self::InvalidBoolean(name, value) => {
@@ -229,7 +304,7 @@ impl Error for ConfigError {
 mod tests {
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
-    use super::DEFAULT_BIND;
+    use super::{DEFAULT_BIND, DEFAULT_VAPID_SUBJECT, validate_vapid_subject};
 
     #[test]
     fn default_bind_is_loopback_only() {
@@ -237,5 +312,38 @@ mod tests {
             DEFAULT_BIND.parse::<SocketAddr>().unwrap(),
             SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 7310)
         );
+    }
+
+    #[test]
+    fn validates_vapid_subject_format_and_rejects_local_domains() {
+        assert_eq!(
+            validate_vapid_subject(DEFAULT_VAPID_SUBJECT).unwrap(),
+            DEFAULT_VAPID_SUBJECT
+        );
+        assert_eq!(
+            validate_vapid_subject("  mailto:ops@example.com  ").unwrap(),
+            "mailto:ops@example.com"
+        );
+        assert_eq!(
+            validate_vapid_subject("https://desk.example.com/contact").unwrap(),
+            "https://desk.example.com/contact"
+        );
+
+        for invalid in [
+            "ops@example.com",
+            "mailto:notifications@locus-desk.local",
+            "mailto:admin@localhost",
+            "mailto:<ops@example.com>",
+            "http://example.com",
+            "https://localhost",
+            "https://desk.local",
+            "https://127.0.0.1",
+            "not-a-uri",
+        ] {
+            assert!(
+                validate_vapid_subject(invalid).is_err(),
+                "expected {invalid:?} to be rejected"
+            );
+        }
     }
 }

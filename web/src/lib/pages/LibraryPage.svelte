@@ -121,6 +121,7 @@
   let detailProcessingError = $state<string | null>(null);
   let retryingUid = $state<string | null>(null);
   let pendingDelete = $state<LibraryItem | null>(null);
+  let deleteDialogTitle = $state('');
   let deleteBusy = $state(false);
   let deleteError = $state<string | null>(null);
   let actionMenuUid = $state<string | null>(null);
@@ -150,6 +151,7 @@
 
   const LIBRARY_POLL_INTERVAL_MS = 2_000;
   const READER_HISTORY_KEY = 'locusLibraryReader';
+  const MAX_CONFIRM_TITLE_CHARS = 48;
 
   onMount(() => {
     const listOnlyMedia = window.matchMedia('(max-width: 1199px)');
@@ -667,25 +669,40 @@
   }
 
   async function toggleArchive(item: LibraryItem): Promise<void> {
+    if (busyUids.has(item.uid)) return;
     const nextStatus: LibraryItemStatus = item.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE';
+    const inReader = readerItem?.uid === item.uid;
     const index = items.findIndex((entry) => entry.uid === item.uid);
-    const focusSnapshot = captureListFocus(pageElement, item.uid);
+    const wasVisible = index !== -1;
+    const focusSnapshot = inReader ? null : captureListFocus(pageElement, item.uid);
     invalidateListRequest();
-    items = items.filter((entry) => entry.uid !== item.uid);
-    total = Math.max(0, total - 1);
-    if (selectedUid === item.uid) await closeDetail(false);
+    if (!inReader) {
+      items = items.filter((entry) => entry.uid !== item.uid);
+      if (wasVisible) total = Math.max(0, total - 1);
+      if (selectedUid === item.uid) await closeDetail(false);
+    }
     markBusy(item.uid, true);
     operationError = null;
     actionStatus = null;
-    await restoreListFocus(pageElement, focusSnapshot);
+    if (focusSnapshot) await restoreListFocus(pageElement, focusSnapshot);
 
     try {
-      await updateLibraryItem(item.uid, { status: nextStatus });
+      const updated = await updateLibraryItem(item.uid, { status: nextStatus });
+      if (inReader) {
+        if (matchesFilters(updated)) {
+          replaceItem(updated);
+        } else {
+          items = items.filter((entry) => entry.uid !== item.uid);
+          if (wasVisible) total = Math.max(0, total - 1);
+        }
+        if (nextStatus === 'ARCHIVED') leaveReader();
+        else if (readerItem?.uid === item.uid) readerItem = updated;
+      }
       actionStatus =
         nextStatus === 'ARCHIVED' ? $t('Library item archived.') : $t('Library item restored.');
       void loadItems('refresh');
     } catch (cause) {
-      if (matchesFilters(item) && !items.some((entry) => entry.uid === item.uid)) {
+      if (!inReader && matchesFilters(item) && !items.some((entry) => entry.uid === item.uid)) {
         const restored = [...items];
         restored.splice(Math.max(0, index), 0, item);
         items = restored;
@@ -697,16 +714,18 @@
           ? 'Unable to archive this Library item.'
           : 'Unable to restore this Library item.',
       );
-      await restoreListFocus(pageElement, focusSnapshot, item.uid);
+      if (focusSnapshot) await restoreListFocus(pageElement, focusSnapshot, item.uid);
     } finally {
       markBusy(item.uid, false);
     }
   }
 
   function requestDelete(item: LibraryItem): void {
-    deleteFocusSnapshot = captureListFocus(pageElement, item.uid);
+    deleteFocusSnapshot =
+      readerItem?.uid === item.uid ? null : captureListFocus(pageElement, item.uid);
     deleteError = null;
     actionStatus = null;
+    deleteDialogTitle = truncateConfirmTitle(displayTitle(item));
     pendingDelete = item;
   }
 
@@ -719,14 +738,17 @@
   async function confirmDelete(): Promise<void> {
     if (!pendingDelete) return;
     const item = pendingDelete;
+    const deletingReader = readerItem?.uid === item.uid;
     invalidateListRequest();
     deleteBusy = true;
     deleteError = null;
     try {
       await deleteLibraryItem(item.uid);
+      const wasVisible = items.some((entry) => entry.uid === item.uid);
       items = items.filter((entry) => entry.uid !== item.uid);
-      total = Math.max(0, total - 1);
-      if (selectedUid === item.uid) await closeDetail(false);
+      if (wasVisible) total = Math.max(0, total - 1);
+      if (deletingReader) leaveReader();
+      else if (selectedUid === item.uid) await closeDetail(false);
       pendingDelete = null;
       actionStatus = $t('Library item deleted.');
       void loadItems('refresh');
@@ -822,6 +844,13 @@
     return item.title?.trim() || hostname(item) || $t('Untitled link');
   }
 
+  function truncateConfirmTitle(title: string): string {
+    const normalized = title.replace(/\s+/g, ' ').trim();
+    const chars = Array.from(normalized);
+    if (chars.length <= MAX_CONFIRM_TITLE_CHARS) return normalized;
+    return `${chars.slice(0, MAX_CONFIRM_TITLE_CHARS).join('').trimEnd()}…`;
+  }
+
   function hostname(item: LibraryItem): string {
     try {
       return new URL(item.canonicalUrl ?? item.normalizedUrl ?? item.originalUrl).hostname.replace(
@@ -880,8 +909,10 @@
     item={readerItem}
     onAcceptRefresh={(item) => resolveRefreshCandidate(item, true)}
     onBack={leaveReader}
+    onDelete={requestDelete}
     onDiscardRefresh={(item) => resolveRefreshCandidate(item, false)}
     onRetry={retryCapture}
+    onToggleArchive={toggleArchive}
     onToggleRead={toggleRead}
     {operationError}
     timeZone={session.workspace.timezone}
@@ -1276,9 +1307,11 @@
           mode="preview"
           onAcceptRefresh={(item) => resolveRefreshCandidate(item, true)}
           onBack={closeDetail}
+          onDelete={requestDelete}
           onDiscardRefresh={(item) => resolveRefreshCandidate(item, false)}
           onExpand={() => openReader(selectedItem!)}
           onRetry={retryCapture}
+          onToggleArchive={toggleArchive}
           onToggleRead={toggleRead}
           operationError={operationError ||
             detailError ||
@@ -1318,7 +1351,11 @@
   busy={deleteBusy}
   confirmLabel={$t('Delete item')}
   error={deleteError}
-  message={$t('This saved link and its capture history will be permanently deleted.')}
+  message={deleteDialogTitle
+    ? $t('“{title}” and its capture history will be permanently deleted.', {
+        title: deleteDialogTitle,
+      })
+    : $t('This saved link and its capture history will be permanently deleted.')}
   onCancel={cancelDelete}
   onConfirm={confirmDelete}
   onFallbackFocus={focusAfterDelete}

@@ -8,6 +8,7 @@
   import ProviderFields from '../components/ProviderFields.svelte';
   import GeneralSettings from '../components/GeneralSettings.svelte';
   import { Button } from '$lib/components/ui/button';
+  import { Checkbox } from '$lib/components/ui/checkbox';
   import * as Field from '$lib/components/ui/field';
   import { Input } from '$lib/components/ui/input';
   import { Spinner } from '$lib/components/ui/spinner';
@@ -29,6 +30,7 @@
   let baseUrl = $state('');
   let model = $state('');
   let apiKey = $state('');
+  let autoSummarize = $state(false);
   let loading = $state(true);
   let busy = $state(false);
   let testing = $state(false);
@@ -40,7 +42,11 @@
   let form = $state<HTMLFormElement>();
   const controller = new AbortController();
   let dirty = $derived(
-    saved !== null && (baseUrl !== saved.baseUrl || model !== saved.model || apiKey !== ''),
+    saved !== null &&
+      (baseUrl !== saved.baseUrl ||
+        model !== saved.model ||
+        apiKey !== '' ||
+        autoSummarize !== Boolean(saved.autoSummarize)),
   );
 
   onMount(() => {
@@ -55,6 +61,7 @@
       saved = await getAiSettings(controller.signal);
       baseUrl = saved.baseUrl;
       model = saved.model;
+      autoSummarize = Boolean(saved.autoSummarize);
     } catch (cause) {
       if (!controller.signal.aborted) failure = { cause, fallback: 'Unable to load settings.' };
     } finally {
@@ -106,6 +113,7 @@
       baseUrl: baseUrl.trim(),
       model: model.trim(),
       ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+      autoSummarize,
     };
   }
 
@@ -131,6 +139,7 @@
       saved = await saveAiSettings(payload(), controller.signal);
       baseUrl = saved.baseUrl;
       model = saved.model;
+      autoSummarize = Boolean(saved.autoSummarize);
       apiKey = '';
       success = true;
     } catch (cause) {
@@ -220,6 +229,28 @@
               />
               {#if errors.model}<Field.Error id="ai-model-error">{$t(errors.model)}</Field.Error
                 >{/if}
+            </Field.Field>
+            <Field.Field orientation="horizontal" class="items-start gap-2.5">
+              <Checkbox
+                id="ai-auto-summarize"
+                class="mt-0.5"
+                bind:checked={autoSummarize}
+                disabled={busy || testing}
+                onCheckedChange={() => {
+                  success = false;
+                  failure = null;
+                }}
+              />
+              <div class="flex flex-col gap-1">
+                <Field.Label for="ai-auto-summarize"
+                  >{$t('Auto-summarize new articles')}</Field.Label
+                >
+                <Field.Description>
+                  {$t(
+                    'Automatically summarize newly saved articles after extraction and push a notification when enabled.',
+                  )}
+                </Field.Description>
+              </div>
             </Field.Field>
           </Field.Group>
           <ModelActions {busy} {testing} {dirty} {testConnection} />

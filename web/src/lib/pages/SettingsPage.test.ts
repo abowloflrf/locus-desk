@@ -48,6 +48,7 @@ it('keeps model drafts across tabs and ignores shortcuts for hidden forms', asyn
     baseUrl: 'https://models.example/v1',
     model: 'model-a',
     hasApiKey: false,
+    autoSummarize: false,
   });
   const component = mount(SettingsPage, { target: document.body });
   try {
@@ -80,6 +81,7 @@ it('preserves the saved key, retains failed edits, and clears the new key after 
     baseUrl: 'https://models.example/v1',
     model: 'old-model',
     hasApiKey: true,
+    autoSummarize: false,
   });
   vi.mocked(saveAiSettings)
     .mockRejectedValueOnce(new Error('Unable to save settings.'))
@@ -87,6 +89,7 @@ it('preserves the saved key, retains failed edits, and clears the new key after 
       baseUrl: 'https://models.example/v1',
       model: 'new-model',
       hasApiKey: true,
+      autoSummarize: false,
     });
   const component = mount(SettingsPage, { target: document.body });
   try {
@@ -108,6 +111,7 @@ it('preserves the saved key, retains failed edits, and clears the new key after 
     expect(vi.mocked(saveAiSettings).mock.calls[0][0]).toEqual({
       baseUrl: 'https://models.example/v1',
       model: 'new-model',
+      autoSummarize: false,
     });
     expect(model.value).toBe('new-model');
     key.value = 'replacement-key';
@@ -123,7 +127,12 @@ it('preserves the saved key, retains failed edits, and clears the new key after 
 });
 
 it('blocks invalid URLs and focuses the field', async () => {
-  vi.mocked(getAiSettings).mockResolvedValue({ baseUrl: '', model: '', hasApiKey: false });
+  vi.mocked(getAiSettings).mockResolvedValue({
+    baseUrl: '',
+    model: '',
+    hasApiKey: false,
+    autoSummarize: false,
+  });
   const component = mount(SettingsPage, { target: document.body });
   try {
     document.querySelectorAll<HTMLButtonElement>('[role=tab]')[1].click();
@@ -148,6 +157,7 @@ it('tests unsaved values, allows retry, and clears results when edited', async (
     baseUrl: 'https://models.example/v1',
     model: 'saved',
     hasApiKey: true,
+    autoSummarize: false,
   });
   vi.mocked(testAiSettings)
     .mockRejectedValueOnce(new Error('The provider rejected authentication.'))
@@ -166,7 +176,7 @@ it('tests unsaved values, allows retry, and clears results when edited', async (
     button.click();
     await vi.waitFor(() => expect(document.body.textContent).toContain('rejected authentication'));
     expect(testAiSettings).toHaveBeenCalledWith(
-      { baseUrl: 'https://models.example/v1', model: 'draft' },
+      { baseUrl: 'https://models.example/v1', model: 'draft', autoSummarize: false },
       expect.any(AbortSignal),
     );
     button.click();

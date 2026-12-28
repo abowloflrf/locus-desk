@@ -419,6 +419,8 @@ export const chineseMessages = {
   'Previous month': '上个月',
   'This saved link and its capture history will be permanently deleted.':
     '此链接和它的抓取历史将被永久删除。',
+  '“{title}” and its capture history will be permanently deleted.':
+    '「{title}」和它的抓取历史将被永久删除。',
   owner: '所有者',
   admin: '管理员',
   member: '成员',
@@ -548,6 +550,34 @@ export const chineseMessages = {
     '使用此密钥的快捷指令或客户端将立即失效。',
   Revoke: '吊销',
   'API tokens cannot access this endpoint.': 'API 密钥无法访问此接口。',
+  'Auto-summarize new articles': '自动总结新保存的文章',
+  'Automatically summarize newly saved articles after extraction and push a notification when enabled.':
+    '新文章提取正文成功后自动生成摘要，并在开启通知时推送到已订阅设备。',
+  'Push notifications': '推送通知',
+  'Send test': '发送测试',
+  Disable: '关闭通知',
+  'Enable on this device': '在此设备开启',
+  'Add Locus Desk to your Home Screen and open it from there to enable push notifications on iOS.':
+    '请先在 Safari 中将 Locus Desk 添加到主屏幕，再从主屏幕图标打开以开启 iOS 推送通知。',
+  'Push notifications are not supported in this browser.': '当前浏览器不支持推送通知。',
+  'Loading notification settings…': '正在加载通知设置…',
+  'Unable to load notification settings.': '无法加载通知设置。',
+  'Notifications are blocked. Enable them in browser or iOS Settings.':
+    '通知权限已被拒绝，请在浏览器或 iOS 系统设置中重新开启。',
+  'Notification permission was not granted.': '未授予通知权限。',
+  'Enabled on this device ({count} active). Receive automatic article summaries.':
+    '已在此设备开启（共 {count} 台活跃设备），自动总结完成后将推送摘要通知。',
+  'Receive automatic article summaries on this device when auto-summarize is enabled.':
+    '开启后，新文章自动总结完成时会将完整摘要推送到此设备。',
+  'Push notifications enabled on this device.': '已在此设备开启推送通知。',
+  'Push notifications disabled on this device.': '已在此设备关闭推送通知。',
+  'Unable to enable push notifications.': '无法开启推送通知。',
+  'Unable to disable push notifications.': '无法关闭推送通知。',
+  'Test notification sent.': '测试通知已发送。',
+  'Unable to send test notification.': '无法发送测试通知。',
+  'Enable push notifications on this device first.': '请先在此设备开启推送通知。',
+  'Unable to deliver the test notification. Try re-enabling notifications on this device.':
+    '测试通知发送失败，请尝试重新开启此设备的通知。',
 } as const;
 
 export type MessageKey = keyof typeof chineseMessages;

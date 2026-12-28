@@ -56,7 +56,9 @@
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>{title}</AlertDialog.Title>
-      <AlertDialog.Description>{message}</AlertDialog.Description>
+      <AlertDialog.Description class="break-words [overflow-wrap:anywhere]">
+        {message}
+      </AlertDialog.Description>
       {#if error}
         <Field.Error aria-live="assertive">{error}</Field.Error>
       {/if}

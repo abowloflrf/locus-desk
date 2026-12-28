@@ -2,6 +2,7 @@
   import { getLocale } from '$lib/locale';
 
   import '../vitesse-light.css';
+  import Archive from '@lucide/svelte/icons/archive';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import BookOpenCheck from '@lucide/svelte/icons/book-open-check';
   import Check from '@lucide/svelte/icons/check';
@@ -11,6 +12,8 @@
   import Link from '@lucide/svelte/icons/link';
   import Maximize2 from '@lucide/svelte/icons/maximize-2';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+  import Trash2 from '@lucide/svelte/icons/trash-2';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import X from '@lucide/svelte/icons/x';
   import { onMount, tick, untrack } from 'svelte';
@@ -61,9 +64,11 @@
     item,
     onBack,
     onAcceptRefresh,
+    onDelete,
     onDiscardRefresh,
     onExpand,
     onRetry,
+    onToggleArchive,
     onToggleRead,
     operationError = null,
     mode = 'full',
@@ -74,9 +79,11 @@
     item: LibraryItem;
     onBack: () => void | Promise<void>;
     onAcceptRefresh?: (item: LibraryItem) => void | Promise<void>;
+    onDelete?: (item: LibraryItem) => void | Promise<void>;
     onDiscardRefresh?: (item: LibraryItem) => void | Promise<void>;
     onExpand?: () => void | Promise<void>;
     onRetry?: (item: LibraryItem) => void | Promise<void>;
+    onToggleArchive?: (item: LibraryItem) => void | Promise<void>;
     onToggleRead: (item: LibraryItem) => void | Promise<void>;
     operationError?: string | null;
     mode?: 'preview' | 'full';
@@ -745,7 +752,31 @@
                   {item.refreshStatus === 'PENDING' ? $t('Refreshing') : $t('Refresh')}
                 </DropdownMenu.Item>
               {/if}
+              {#if onToggleArchive}
+                <DropdownMenu.Item
+                  aria-label={$t(item.status === 'ACTIVE' ? 'Archive {title}' : 'Restore {title}', {
+                    title: displayTitle(),
+                  })}
+                  disabled={busy}
+                  onclick={() => void onToggleArchive(item)}
+                >
+                  {#if item.status === 'ACTIVE'}<Archive />{:else}<RotateCcw />{/if}
+                  {item.status === 'ACTIVE' ? $t('Archive') : $t('Restore')}
+                </DropdownMenu.Item>
+              {/if}
             </DropdownMenu.Group>
+            {#if onDelete}
+              <DropdownMenu.Separator />
+              <DropdownMenu.Item
+                aria-label={$t('Delete {title}', { title: displayTitle() })}
+                disabled={busy}
+                onclick={() => void onDelete(item)}
+                variant="destructive"
+              >
+                <Trash2 />
+                {$t('Delete')}
+              </DropdownMenu.Item>
+            {/if}
           </DropdownMenu.Content>
         </DropdownMenu.Root>
         <span class="reader-copy-status" role="status">{copyStatus}</span>

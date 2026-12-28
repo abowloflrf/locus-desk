@@ -102,7 +102,12 @@ beforeEach(() => {
   vi.mocked(listTags).mockResolvedValue({ items: [] });
   vi.mocked(listTasks).mockResolvedValue({ items: [] });
   vi.mocked(getGeneralSettings).mockResolvedValue({ language: 'en' });
-  vi.mocked(getAiSettings).mockResolvedValue({ baseUrl: '', model: '', hasApiKey: false });
+  vi.mocked(getAiSettings).mockResolvedValue({
+    baseUrl: '',
+    model: '',
+    hasApiKey: false,
+    autoSummarize: false,
+  });
   vi.mocked(login).mockResolvedValue(newSession);
   vi.mocked(logout).mockResolvedValue();
 });

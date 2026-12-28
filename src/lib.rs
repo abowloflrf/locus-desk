@@ -12,6 +12,7 @@ pub mod jobs;
 pub mod library;
 pub mod notes;
 mod patch;
+pub mod push;
 pub mod state;
 pub mod static_files;
 pub mod tasks;

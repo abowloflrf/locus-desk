@@ -39,3 +39,58 @@ self.addEventListener('fetch', (event) => {
       .catch(() => caches.match(APP_SHELL)),
   );
 });
+
+self.addEventListener('push', (event) => {
+  let title = 'Locus Desk';
+  let body = '';
+  let url = '/';
+
+  if (event.data) {
+    try {
+      const payload = event.data.json();
+      if (payload && typeof payload === 'object') {
+        if (typeof payload.title === 'string' && payload.title.trim()) title = payload.title;
+        if (typeof payload.body === 'string') body = payload.body;
+        if (typeof payload.url === 'string' && payload.url.startsWith('/')) url = payload.url;
+      }
+    } catch {
+      body = event.data.text();
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: '/icons/app-icon-192.png',
+      badge: '/icons/app-icon-192.png',
+      data: { url },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const rawUrl =
+    event.notification.data && typeof event.notification.data.url === 'string'
+      ? event.notification.data.url
+      : '/';
+  const targetUrl = new URL(rawUrl, self.location.origin);
+  if (targetUrl.origin !== self.location.origin) return;
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if (new URL(client.url).origin === self.location.origin) {
+          const navigated =
+            typeof client.navigate === 'function'
+              ? client.navigate(targetUrl.href).catch(() => client)
+              : Promise.resolve(client);
+          return navigated.then((nextClient) =>
+            typeof nextClient?.focus === 'function' ? nextClient.focus() : undefined,
+          );
+        }
+      }
+      return self.clients.openWindow(targetUrl.href);
+    }),
+  );
+});

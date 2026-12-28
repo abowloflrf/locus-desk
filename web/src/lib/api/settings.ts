@@ -4,6 +4,7 @@ export interface AiSettings {
   baseUrl: string;
   model: string;
   hasApiKey: boolean;
+  autoSummarize: boolean;
 }
 
 export function getAiSettings(signal?: AbortSignal): Promise<AiSettings> {
@@ -11,14 +12,14 @@ export function getAiSettings(signal?: AbortSignal): Promise<AiSettings> {
 }
 
 export function saveAiSettings(
-  settings: { baseUrl: string; model: string; apiKey?: string },
+  settings: { baseUrl: string; model: string; apiKey?: string; autoSummarize?: boolean },
   signal?: AbortSignal,
 ): Promise<AiSettings> {
   return request('/settings/ai', { method: 'PUT', body: settings, signal });
 }
 
 export function testAiSettings(
-  settings: { baseUrl: string; model: string; apiKey?: string },
+  settings: { baseUrl: string; model: string; apiKey?: string; autoSummarize?: boolean },
   signal?: AbortSignal,
 ): Promise<{ elapsedMs: number }> {
   return request('/settings/ai/test', { method: 'POST', body: settings, signal });

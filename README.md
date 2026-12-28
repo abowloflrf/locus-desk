@@ -75,6 +75,7 @@ Use shell-compatible assignments and quote values containing spaces or shell met
 | `APP_ADMIN_USERNAME` | None | Owner username for the first start. |
 | `APP_ADMIN_PASSWORD` | None | Owner password for the first start. |
 | `APP_COOKIE_SECURE` | `false` | Use secure session cookies when accessed through HTTPS. |
+| `APP_VAPID_SUBJECT` | `https://github.com/abowloflrf/locus-desk` | Optional Web Push VAPID contact URI (`mailto:` email or `https://` URL with a public domain). |
 | `VITE_DEV_PORT` | `5173` | Frontend development port. |
 | `VITE_API_TARGET` | `http://127.0.0.1:7310` | Development API proxy target; update it when changing the backend address. |
 | `RUST_LOG` | `info` | Backend logging filter. |
