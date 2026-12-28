@@ -344,7 +344,7 @@ describe('LibraryReader', () => {
           return button!;
         });
       (await queryButton('#reader-font-trigger')).click();
-      (await queryButton('[aria-label="Noto Sans SC typeface"]')).click();
+      (await queryButton('[aria-label="Chinese Sans typeface"]')).click();
       await vi.waitFor(() => expect(reader.dataset.readerFont).toBe('noto-sans'));
       expect(document.querySelector('[data-slot="popover-content"]')).not.toBeNull();
       expect(JSON.parse(window.localStorage.getItem(READER_PREFERENCES_STORAGE_KEY)!)).toEqual({

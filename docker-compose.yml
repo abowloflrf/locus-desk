@@ -19,7 +19,12 @@ services:
       APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:?Set APP_ADMIN_PASSWORD in .env or the environment}
       APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-false}
       APP_VAPID_SUBJECT: ${APP_VAPID_SUBJECT:-}
+      TOKIO_WORKER_THREADS: "2"
+      MALLOC_ARENA_MAX: "2"
+      MALLOC_MMAP_THRESHOLD_: "1048576"
       RUST_LOG: ${RUST_LOG:-info}
+    healthcheck:
+      interval: 3m
     volumes:
       - ./data:/data
     restart: unless-stopped

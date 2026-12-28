@@ -19,7 +19,7 @@ use crate::{
 const JOB_TYPE_FETCH_LIBRARY_ITEM: &str = "FETCH_LIBRARY_ITEM";
 const DEFAULT_MAX_ATTEMPTS: i64 = 5;
 const LEASE_DURATION_MS: i64 = 60_000;
-const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(750);
+const IDLE_RECHECK: Duration = Duration::from_secs(300);
 const ERROR_POLL_INTERVAL: Duration = Duration::from_secs(2);
 const MAX_AUTHOR_CHARACTERS: usize = 500;
 const MAX_EXCERPT_BYTES: usize = 65_536;
@@ -124,8 +124,18 @@ pub async fn run_worker(state: AppState, mut shutdown: watch::Receiver<bool>) {
                 if outcome.processed {
                     continue;
                 }
-                if wait_or_shutdown(&mut shutdown, IDLE_POLL_INTERVAL).await {
-                    break;
+                let delay = match next_job_at(state.pool()).await {
+                    Ok(deadline) => idle_delay(deadline, state.clock().now().timestamp_millis()),
+                    Err(error) => {
+                        tracing::error!(error = %error, "could not schedule next content job");
+                        ERROR_POLL_INTERVAL
+                    }
+                };
+                tokio::select! {
+                    _ = state.jobs_ready.notified() => {}
+                    stop = wait_or_shutdown(&mut shutdown, delay) => {
+                        if stop { break; }
+                    }
                 }
             }
             Err(error) => {
@@ -336,6 +346,29 @@ where
         processed: true,
         first_ready,
     })
+}
+
+fn idle_delay(deadline: Option<i64>, now: i64) -> Duration {
+    deadline.map_or(IDLE_RECHECK, |at| {
+        Duration::from_millis(at.saturating_sub(now).max(0) as u64).min(IDLE_RECHECK)
+    })
+}
+
+// Include expired leases even on the last attempt, matching claim_next.
+async fn next_job_at(pool: &SqlitePool) -> AppResult<Option<i64>> {
+    Ok(sqlx::query_scalar(
+        r#"
+        SELECT MIN(CASE WHEN status = 'RUNNING' THEN lease_expires_at ELSE run_after END)
+        FROM jobs
+        WHERE job_type = ? AND (
+            (status IN ('PENDING', 'RETRY') AND attempt_count < max_attempts)
+            OR (status = 'RUNNING' AND lease_expires_at IS NOT NULL)
+        )
+        "#,
+    )
+    .bind(JOB_TYPE_FETCH_LIBRARY_ITEM)
+    .fetch_one(pool)
+    .await?)
 }
 
 async fn claim_next(pool: &SqlitePool, worker_id: &str, now: i64) -> AppResult<Option<ClaimedJob>> {
@@ -1027,7 +1060,7 @@ mod tests {
 
     async fn create_item(state: &AppState, workspace_id: i64, user_id: i64) -> String {
         library::create(
-            state.pool(),
+            state,
             workspace_id,
             user_id,
             CreateLibraryItemRequest {
@@ -1125,7 +1158,7 @@ mod tests {
         assert_eq!(search.total, 1);
         assert!(search.items[0].captures.is_empty());
 
-        let retried = library::retry_fetch(state.pool(), workspace_id, &uid, 3_000)
+        let retried = library::retry_fetch(&state, workspace_id, &uid, 3_000)
             .await
             .unwrap();
         assert_eq!(retried.processing_status, LibraryProcessingStatus::Ready);
@@ -1235,7 +1268,7 @@ mod tests {
             .await
             .unwrap();
 
-        library::retry_fetch(state.pool(), workspace_id, &uid, 3_000)
+        library::retry_fetch(&state, workspace_id, &uid, 3_000)
             .await
             .unwrap();
         let mut job = claim_next(state.pool(), "worker-a", 3_001)
@@ -1286,7 +1319,7 @@ mod tests {
         .await
         .unwrap();
 
-        library::retry_fetch(state.pool(), workspace_id, &uid, 3_000)
+        library::retry_fetch(&state, workspace_id, &uid, 3_000)
             .await
             .unwrap();
         let refresh = claim_next(state.pool(), "worker-a", 3_001)
@@ -1330,7 +1363,7 @@ mod tests {
                 .contains("saved-version-")
         );
 
-        library::retry_fetch(state.pool(), workspace_id, &uid, 4_000)
+        library::retry_fetch(&state, workspace_id, &uid, 4_000)
             .await
             .unwrap();
         let second_refresh = claim_next(state.pool(), "worker-a", 4_001)
@@ -1388,7 +1421,7 @@ mod tests {
         .await
         .unwrap();
 
-        library::retry_fetch(state.pool(), workspace_id, &uid, 3_000)
+        library::retry_fetch(&state, workspace_id, &uid, 3_000)
             .await
             .unwrap();
         let refresh = claim_next(state.pool(), "worker-a", 3_001)
@@ -1503,6 +1536,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn committed_jobs_wake_the_worker_and_leases_set_the_next_deadline() {
+        use std::time::Duration;
+        let (_directory, state, workspace_id, user_id) = fixture().await;
+        let worker = state.clone();
+        assert_eq!(super::next_job_at(worker.pool()).await.unwrap(), None);
+        let uid = create_item(&state, workspace_id, user_id).await;
+        // A commit between checking the queue and waiting must not lose the wakeup.
+        tokio::time::timeout(Duration::from_secs(1), worker.jobs_ready.notified())
+            .await
+            .unwrap();
+        let job = claim_next(worker.pool(), "worker", 1_000)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            super::next_job_at(worker.pool()).await.unwrap(),
+            Some(61_000)
+        );
+        complete_claimed_job(worker.pool(), &job, "worker", document(), 2_000)
+            .await
+            .unwrap();
+        assert_eq!(super::next_job_at(worker.pool()).await.unwrap(), None);
+        library::retry_fetch(&state, workspace_id, &uid, 3_000)
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(1), worker.jobs_ready.notified())
+            .await
+            .unwrap();
+        assert_eq!(
+            super::next_job_at(worker.pool()).await.unwrap(),
+            Some(3_000)
+        );
+    }
+
+    #[tokio::test]
     async fn retry_backoff_uses_fetch_completion_time() {
         let (_directory, state, workspace_id, user_id) = fixture().await;
         create_item(&state, workspace_id, user_id).await;
@@ -1526,6 +1594,9 @@ mod tests {
         assert_eq!(status, "RETRY");
         assert_eq!(updated_at, 41_000);
         assert_eq!(run_after, 46_000);
+        let deadline = super::next_job_at(state.pool()).await.unwrap();
+        assert_eq!(super::idle_delay(deadline, 41_000).as_millis(), 5_000);
+        assert!(super::idle_delay(deadline, 46_001).is_zero());
     }
 
     #[tokio::test]
@@ -1572,7 +1643,7 @@ mod tests {
         .await
         .unwrap();
         library::create(
-            state.pool(),
+            &state,
             workspace_id,
             user_id,
             CreateLibraryItemRequest {

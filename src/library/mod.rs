@@ -10,6 +10,7 @@ use crate::{
     error::{AppError, AppResult},
     jobs,
     patch::{PatchField, deserialize_patch_field},
+    state::AppState,
 };
 
 const MAX_URL_BYTES: usize = 8_192;
@@ -258,12 +259,13 @@ struct NormalizedUrl {
 }
 
 pub async fn create(
-    pool: &SqlitePool,
+    state: &AppState,
     workspace_id: i64,
     creator_id: i64,
     request: CreateLibraryItemRequest,
     now: i64,
 ) -> AppResult<CreateLibraryItemOutcome> {
+    let pool = state.pool();
     let normalized_url = normalize_url(&request.url)?;
     let title = request.title.unwrap_or_default();
     validate_title(&title)?;
@@ -426,6 +428,9 @@ pub async fn create(
     .execute(&mut *transaction)
     .await?;
     transaction.commit().await?;
+    if created {
+        state.jobs_ready.notify_one();
+    }
 
     Ok(CreateLibraryItemOutcome {
         item: get(pool, workspace_id, &item_uid).await?,
@@ -622,11 +627,12 @@ pub async fn get_content(
 }
 
 pub async fn retry_fetch(
-    pool: &SqlitePool,
+    state: &AppState,
     workspace_id: i64,
     uid: &str,
     now: i64,
 ) -> AppResult<LibraryItem> {
+    let pool = state.pool();
     let mut transaction = pool.begin().await?;
     acquire_workspace_write_lock(&mut transaction, workspace_id).await?;
     let (object_id, processing_status, content_available) =
@@ -653,7 +659,9 @@ pub async fn retry_fetch(
         .await?
         .ok_or_else(|| AppError::not_found("Library item"))?;
 
-    if processing_status != LibraryProcessingStatus::Pending.as_str() || content_available {
+    let enqueue =
+        processing_status != LibraryProcessingStatus::Pending.as_str() || content_available;
+    if enqueue {
         jobs::enqueue_library_fetch(&mut transaction, workspace_id, object_id, now).await?;
         sqlx::query(
             r#"
@@ -682,6 +690,9 @@ pub async fn retry_fetch(
         .await?;
     }
     transaction.commit().await?;
+    if enqueue {
+        state.jobs_ready.notify_one();
+    }
     get(pool, workspace_id, uid).await
 }
 
@@ -1630,7 +1641,7 @@ mod tests {
             ("https://example.com/new-saved", 3_000),
         ] {
             create(
-                state.pool(),
+                &state,
                 workspace_id,
                 creator_id,
                 capture_request(url, Some(url), None),
@@ -1762,7 +1773,7 @@ mod tests {
     async fn reuses_urls_and_idempotency_keys_with_capture_semantics() {
         let (_directory, state, workspace_id, creator_id) = fixture().await;
         let first = create(
-            state.pool(),
+            &state,
             workspace_id,
             creator_id,
             capture_request("https://example.com/article#first", None, Some("capture-1")),
@@ -1773,7 +1784,7 @@ mod tests {
         assert!(first.created);
 
         let retry = create(
-            state.pool(),
+            &state,
             workspace_id,
             creator_id,
             capture_request(
@@ -1790,7 +1801,7 @@ mod tests {
         assert_eq!(retry.item.captures.len(), 1);
 
         let recapture = create(
-            state.pool(),
+            &state,
             workspace_id,
             creator_id,
             capture_request(
@@ -1809,7 +1820,7 @@ mod tests {
         assert_eq!(recapture.item.captures.len(), 2);
 
         let conflict = create(
-            state.pool(),
+            &state,
             workspace_id,
             creator_id,
             capture_request("https://example.net/other", None, Some("capture-1")),
@@ -1830,7 +1841,7 @@ mod tests {
     async fn searches_the_normalized_url() {
         let (_directory, state, workspace_id, creator_id) = fixture().await;
         create(
-            state.pool(),
+            &state,
             workspace_id,
             creator_id,
             capture_request(
@@ -1870,14 +1881,14 @@ mod tests {
     async fn serializes_concurrent_url_upserts_and_key_conflicts() {
         let (_directory, state, workspace_id, creator_id) = fixture().await;
         let left = create(
-            state.pool(),
+            &state,
             workspace_id,
             creator_id,
             capture_request("https://example.com/shared#left", None, Some("left-key")),
             1_000,
         );
         let right = create(
-            state.pool(),
+            &state,
             workspace_id,
             creator_id,
             capture_request(
@@ -1901,14 +1912,14 @@ mod tests {
         );
 
         let first = create(
-            state.pool(),
+            &state,
             workspace_id,
             creator_id,
             capture_request("https://example.com/key-a", None, Some("contested-key")),
             2_000,
         );
         let second = create(
-            state.pool(),
+            &state,
             workspace_id,
             creator_id,
             capture_request("https://example.com/key-b", None, Some("contested-key")),
@@ -1934,7 +1945,7 @@ mod tests {
     async fn serializes_concurrent_partial_updates_without_losing_fields() {
         let (_directory, state, workspace_id, creator_id) = fixture().await;
         let item = create(
-            state.pool(),
+            &state,
             workspace_id,
             creator_id,
             capture_request("https://example.com/patch", None, None),
@@ -1965,7 +1976,7 @@ mod tests {
     async fn rejects_tag_union_overflow_without_appending_a_capture() {
         let (_directory, state, workspace_id, creator_id) = fixture().await;
         let initial = create(
-            state.pool(),
+            &state,
             workspace_id,
             creator_id,
             CreateLibraryItemRequest {
@@ -1983,7 +1994,7 @@ mod tests {
         .item;
 
         let overflow = create(
-            state.pool(),
+            &state,
             workspace_id,
             creator_id,
             CreateLibraryItemRequest {

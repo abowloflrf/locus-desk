@@ -88,7 +88,7 @@ async fn create(
     ApiJson(request): ApiJson<CreateLibraryItemRequest>,
 ) -> AppResult<(StatusCode, Json<LibraryItem>)> {
     let outcome = library::create(
-        state.pool(),
+        &state,
         context.workspace_id,
         context.user_id,
         request,
@@ -136,7 +136,7 @@ async fn retry_fetch(
         StatusCode::ACCEPTED,
         Json(
             library::retry_fetch(
-                state.pool(),
+                &state,
                 context.workspace_id,
                 &uid,
                 state.clock().now().timestamp_millis(),

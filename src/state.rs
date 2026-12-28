@@ -16,6 +16,7 @@ pub struct AppState {
     config: Arc<Config>,
     clock: Arc<dyn Clock>,
     login_limiter: Arc<LoginLimiter>,
+    pub(crate) jobs_ready: Arc<tokio::sync::Notify>,
     translations: Arc<crate::translation::Translations>,
 }
 
@@ -39,6 +40,7 @@ impl AppState {
             config: Arc::new(config),
             clock,
             login_limiter: Arc::new(LoginLimiter::default()),
+            jobs_ready: Arc::default(),
             translations: Arc::default(),
         })
     }

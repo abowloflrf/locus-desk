@@ -11,10 +11,10 @@ export const READER_FONT_PRESETS = [
     family: 'var(--font-reader-plex)',
   },
   {
-    label: 'Noto Sans SC',
+    label: 'Chinese Sans',
     value: 'noto-sans',
-    description: 'Sans-serif · Chinese',
-    family: 'var(--font-reader-noto-sans)',
+    description: 'System font',
+    family: 'var(--font-reader-zh-sans)',
   },
   {
     label: 'Source Serif 4',
@@ -23,10 +23,10 @@ export const READER_FONT_PRESETS = [
     family: 'var(--font-reader-source-serif)',
   },
   {
-    label: 'Noto Serif SC',
+    label: 'Chinese Serif',
     value: 'noto-serif',
-    description: 'Serif · Chinese',
-    family: 'var(--font-reader-noto-serif)',
+    description: 'System font',
+    family: 'var(--font-reader-zh-serif)',
   },
 ] as const;
 

@@ -43,7 +43,8 @@ pub async fn connect(config: &Config) -> AppResult<SqlitePool> {
         .busy_timeout(Duration::from_secs(5));
 
     let pool = SqlitePoolOptions::new()
-        .max_connections(5)
+        .max_connections(3)
+        .idle_timeout(Duration::from_secs(60))
         .min_connections(1)
         .connect_with(options)
         .await?;
