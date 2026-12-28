@@ -1443,7 +1443,7 @@ async fn validate_sqlite_snapshot(path: &Path) -> DataManagementResult<()> {
         3 => REQUIRED_SCHEMA_V3_TABLES,
         4 => REQUIRED_SCHEMA_V4_TABLES,
         5 => REQUIRED_SCHEMA_V5_TABLES,
-        6..=10 => REQUIRED_SCHEMA_V6_TABLES,
+        6..=11 => REQUIRED_SCHEMA_V6_TABLES,
         _ => {
             return Err(DataManagementError::InvalidBackup {
                 path: path.to_owned(),
@@ -1451,10 +1451,10 @@ async fn validate_sqlite_snapshot(path: &Path) -> DataManagementResult<()> {
             });
         }
     };
-    let additional: &[&str] = if schema_version >= 7 {
-        &["translation_settings", "article_translations"]
-    } else {
-        &[]
+    let additional: &[&str] = match schema_version {
+        11.. => &["translation_settings", "article_translations", "api_tokens"],
+        7..=10 => &["translation_settings", "article_translations"],
+        _ => &[],
     };
     for table in required_tables.iter().chain(additional) {
         let exists: i64 = sqlx::query_scalar(
@@ -2790,6 +2790,7 @@ mod tests {
         let json = fs::read_to_string(json_path).expect("JSON export should be readable");
         assert!(!json.contains("secret-password-hash"));
         assert!(!json.contains("secret-session-hash"));
+        assert!(!json.contains("ldk_secret_api_token_fixture"));
         assert!(!json.contains("9911223399"));
         assert!(!json.contains("passwordHash"));
         assert!(!json.contains("tokenHash"));
@@ -2852,6 +2853,7 @@ mod tests {
         assert!(!markdown.contains("UNSAFE_SOURCE_ONLY_8f3a"));
         assert!(!markdown.contains("secret-password-hash"));
         assert!(!markdown.contains("secret-session-hash"));
+        assert!(!markdown.contains("ldk_secret_api_token_fixture"));
     }
 
     #[tokio::test]
@@ -3324,6 +3326,7 @@ mod tests {
             "INSERT INTO object_blobs (object_id, workspace_id, blob_id, purpose) VALUES (5511223397, 8811223399, 2211223397, 'READER_TEXT')",
             "INSERT INTO jobs (id, uid, workspace_id, object_id, job_type, status, attempt_count, max_attempts, run_after, lease_owner, lease_expires_at, last_error, created_at, updated_at) VALUES (1111223399, 'job_fixture_01', 8811223399, 5511223397, 'FETCH_LIBRARY_ITEM', 'COMPLETED', 1, 5, 1300, NULL, NULL, NULL, 1300, 1400)",
             "INSERT INTO sessions (token_hash, user_id, active_workspace_id, created_at, expires_at) VALUES ('secret-session-hash', 9911223399, 8811223399, 1000, 2000)",
+            "INSERT INTO api_tokens (uid, workspace_id, user_id, name, token, created_at) VALUES ('token_01', 8811223399, 9911223399, 'iPhone', 'ldk_secret_api_token_fixture', 1000)",
         ] {
             sqlx::query(statement)
                 .execute(pool)

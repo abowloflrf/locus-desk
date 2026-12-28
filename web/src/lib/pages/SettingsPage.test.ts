@@ -1,6 +1,7 @@
 import { mount, unmount, tick } from 'svelte';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getAiSettings, saveAiSettings, testAiSettings, getGeneralSettings } from '../api/settings';
+import { listApiTokens } from '../api/tokens';
 import {
   getTranslationSettings,
   saveTranslationSettings,
@@ -14,6 +15,15 @@ vi.mock('../api/settings', () => ({
   saveAiSettings: vi.fn(),
   testAiSettings: vi.fn(),
 }));
+vi.mock('../api/tokens', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/tokens')>();
+  return {
+    ...actual,
+    listApiTokens: vi.fn(),
+    createApiToken: vi.fn(),
+    deleteApiToken: vi.fn(),
+  };
+});
 vi.mock('../api/translation-settings', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/translation-settings')>();
   return {
@@ -26,6 +36,7 @@ vi.mock('../api/translation-settings', async (importOriginal) => {
 beforeEach(() => {
   vi.mocked(getGeneralSettings).mockResolvedValue({ language: 'en' });
   vi.mocked(getTranslationSettings).mockResolvedValue(null);
+  vi.mocked(listApiTokens).mockResolvedValue([]);
 });
 afterEach(() => {
   vi.resetAllMocks();

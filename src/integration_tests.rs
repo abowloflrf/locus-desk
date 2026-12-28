@@ -2089,3 +2089,219 @@ async fn translations_share_work_and_keep_successful_results_across_retries() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     server.abort();
 }
+
+#[tokio::test]
+async fn api_tokens_authenticate_external_clients_and_enforce_session_boundaries() {
+    let test = TestApp::new().await;
+    let (cookie, _) = test.login().await;
+
+    let send_raw = |method: Method,
+                    uri: &str,
+                    authorization: Option<&str>,
+                    cookie_header: Option<&str>,
+                    origin: Option<&str>,
+                    body: Option<Value>| {
+        let router = test.router.clone();
+        let uri = uri.to_owned();
+        let authorization = authorization.map(str::to_owned);
+        let cookie_header = cookie_header.map(str::to_owned);
+        let origin = origin.map(str::to_owned);
+        async move {
+            let mut builder = Request::builder()
+                .method(method)
+                .uri(&uri)
+                .header(header::HOST, TEST_HOST);
+            if let Some(origin) = origin {
+                builder = builder.header(header::ORIGIN, origin);
+            }
+            if let Some(authorization) = authorization {
+                builder = builder.header(header::AUTHORIZATION, authorization);
+            }
+            if let Some(cookie_header) = cookie_header {
+                builder = builder.header(header::COOKIE, cookie_header);
+            }
+            let body = if let Some(body) = body {
+                builder = builder.header(header::CONTENT_TYPE, "application/json");
+                Body::from(serde_json::to_vec(&body).unwrap())
+            } else {
+                Body::empty()
+            };
+            router.oneshot(builder.body(body).unwrap()).await.unwrap()
+        }
+    };
+
+    // Validation rejects blank names.
+    let invalid = test
+        .request(
+            Method::POST,
+            "/api/v1/tokens",
+            Some(&cookie),
+            Some(json!({"name": "   "})),
+        )
+        .await;
+    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Create a token and confirm plaintext listing.
+    let created = test
+        .request(
+            Method::POST,
+            "/api/v1/tokens",
+            Some(&cookie),
+            Some(json!({"name": "iPhone Shortcuts"})),
+        )
+        .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created_json = response_json(created).await;
+    let token_uid = created_json["uid"].as_str().unwrap().to_owned();
+    let token_secret = created_json["token"].as_str().unwrap().to_owned();
+    assert!(token_secret.starts_with(auth::API_TOKEN_PREFIX));
+    assert_eq!(created_json["name"], "iPhone Shortcuts");
+
+    let listed = response_json(
+        test.request(Method::GET, "/api/v1/tokens", Some(&cookie), None)
+            .await,
+    )
+    .await;
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["token"], token_secret);
+
+    let bearer = format!("Bearer {token_secret}");
+
+    // External client (e.g. iOS Shortcuts) can POST to Library without an Origin header.
+    let saved_link = send_raw(
+        Method::POST,
+        "/api/v1/library",
+        Some(&bearer),
+        None,
+        None,
+        Some(json!({"url": "https://example.com/ios-shortcut", "tags": ["ios"]})),
+    )
+    .await;
+    assert_eq!(saved_link.status(), StatusCode::CREATED);
+    assert_eq!(
+        response_json(saved_link).await["originalUrl"],
+        "https://example.com/ios-shortcut"
+    );
+
+    // Bearer token also works for auth/me and workspace data routes without Origin.
+    let me = send_raw(
+        Method::GET,
+        "/api/v1/auth/me",
+        Some(&bearer),
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(me.status(), StatusCode::OK);
+    let memo = send_raw(
+        Method::POST,
+        "/api/v1/notes",
+        Some(&bearer),
+        None,
+        None,
+        Some(json!({"content": "Captured from shortcut"})),
+    )
+    .await;
+    assert_eq!(memo.status(), StatusCode::CREATED);
+
+    // Sensitive management endpoints require a browser session and reject API tokens.
+    for (method, path, body) in [
+        (Method::GET, "/api/v1/tokens", None),
+        (
+            Method::POST,
+            "/api/v1/tokens",
+            Some(json!({"name": "Escalated"})),
+        ),
+        (Method::DELETE, &format!("/api/v1/tokens/{token_uid}"), None),
+        (Method::GET, "/api/v1/settings/general", None),
+        (Method::GET, "/api/v1/settings/ai", None),
+        (Method::GET, "/api/v1/settings/translation", None),
+        (Method::POST, "/api/v1/auth/logout", None),
+    ] {
+        let response = send_raw(method, path, Some(&bearer), None, None, body).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::FORBIDDEN,
+            "API token must be forbidden on {path}"
+        );
+    }
+
+    // Fake Bearer header + valid Cookie without Origin must NOT fall back to Cookie (CSRF boundary).
+    let csrf_attempt = send_raw(
+        Method::POST,
+        "/api/v1/notes",
+        Some("Bearer ldk_invalid_token"),
+        Some(&cookie),
+        None,
+        Some(json!({"content": "Should not pass"})),
+    )
+    .await;
+    assert_eq!(csrf_attempt.status(), StatusCode::UNAUTHORIZED);
+
+    // Login still enforces same-origin even if an Authorization header is attached.
+    let login_without_origin = send_raw(
+        Method::POST,
+        "/api/v1/auth/login",
+        Some(&bearer),
+        None,
+        None,
+        Some(json!({"username": "admin", "password": TEST_PASSWORD})),
+    )
+    .await;
+    assert_eq!(login_without_origin.status(), StatusCode::FORBIDDEN);
+
+    // Enforce the 20-token maximum per user/workspace.
+    for index in 2..=auth::MAX_API_TOKENS_PER_USER {
+        let response = test
+            .request(
+                Method::POST,
+                "/api/v1/tokens",
+                Some(&cookie),
+                Some(json!({"name": format!("Device {index}")})),
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+    }
+    let overflow = test
+        .request(
+            Method::POST,
+            "/api/v1/tokens",
+            Some(&cookie),
+            Some(json!({"name": "Device 21"})),
+        )
+        .await;
+    assert_eq!(overflow.status(), StatusCode::CONFLICT);
+
+    // Revoking immediately invalidates the token and frees a slot.
+    let revoked = test
+        .request(
+            Method::DELETE,
+            &format!("/api/v1/tokens/{token_uid}"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(revoked.status(), StatusCode::NO_CONTENT);
+
+    let after_revoke = send_raw(
+        Method::GET,
+        "/api/v1/auth/me",
+        Some(&bearer),
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(after_revoke.status(), StatusCode::UNAUTHORIZED);
+
+    let replacement = test
+        .request(
+            Method::POST,
+            "/api/v1/tokens",
+            Some(&cookie),
+            Some(json!({"name": "Replacement"})),
+        )
+        .await;
+    assert_eq!(replacement.status(), StatusCode::CREATED);
+}

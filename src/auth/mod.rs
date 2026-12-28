@@ -9,13 +9,21 @@ use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum_extra::extract::cookie::{Cookie, SameSite};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use cookie::time::Duration as CookieDuration;
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, SqlitePool};
 use tokio::sync::Semaphore;
+use ulid::Ulid;
 
-use crate::error::{AppError, AppResult};
+use crate::{
+    clock::format_timestamp,
+    error::{AppError, AppResult},
+};
 
 pub const SESSION_COOKIE_NAME: &str = "locus_session";
+pub const API_TOKEN_PREFIX: &str = "ldk_";
+pub const MAX_API_TOKENS_PER_USER: i64 = 20;
+const MAX_API_TOKEN_NAME_CHARS: usize = 64;
 const SESSION_DURATION_MILLIS: i64 = 30 * 24 * 60 * 60 * 1_000;
 const LOGIN_WINDOW_MILLIS: i64 = 60_000;
 const MAX_LOGIN_FAILURES: usize = 5;
@@ -368,6 +376,166 @@ pub async fn authenticate(pool: &SqlitePool, token: &str, now: i64) -> AppResult
         return Err(AppError::unauthorized());
     }
     Ok(identity)
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiToken {
+    pub uid: String,
+    pub name: String,
+    pub token: String,
+    pub created_at: String,
+}
+
+#[derive(FromRow)]
+struct ApiTokenRow {
+    uid: String,
+    name: String,
+    token: String,
+    created_at: i64,
+}
+
+impl TryFrom<ApiTokenRow> for ApiToken {
+    type Error = AppError;
+
+    fn try_from(row: ApiTokenRow) -> AppResult<Self> {
+        Ok(Self {
+            uid: row.uid,
+            name: row.name,
+            token: row.token,
+            created_at: format_timestamp(row.created_at)?,
+        })
+    }
+}
+
+pub async fn authenticate_api_token(pool: &SqlitePool, token: &str) -> AppResult<SessionIdentity> {
+    if !token.starts_with(API_TOKEN_PREFIX) {
+        return Err(AppError::unauthorized());
+    }
+    let identity = sqlx::query_as::<_, SessionIdentity>(
+        r#"
+        SELECT
+          '' AS token_hash,
+          u.id AS user_id,
+          u.uid AS user_uid,
+          u.username,
+          w.id AS workspace_id,
+          w.uid AS workspace_uid,
+          w.name AS workspace_name,
+          w.timezone,
+          wm.role,
+          0 AS expires_at
+        FROM api_tokens t
+        JOIN users u ON u.id = t.user_id
+        JOIN workspaces w ON w.id = t.workspace_id
+        JOIN workspace_members wm
+          ON wm.workspace_id = t.workspace_id AND wm.user_id = t.user_id
+        WHERE t.token = ?
+        "#,
+    )
+    .bind(token)
+    .fetch_optional(pool)
+    .await?;
+
+    identity.ok_or_else(AppError::unauthorized)
+}
+
+pub async fn list_api_tokens(
+    pool: &SqlitePool,
+    workspace_id: i64,
+    user_id: i64,
+) -> AppResult<Vec<ApiToken>> {
+    let rows = sqlx::query_as::<_, ApiTokenRow>(
+        r#"
+        SELECT uid, name, token, created_at
+        FROM api_tokens
+        WHERE workspace_id = ? AND user_id = ?
+        ORDER BY created_at DESC, id DESC
+        "#,
+    )
+    .bind(workspace_id)
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+    rows.into_iter().map(ApiToken::try_from).collect()
+}
+
+pub async fn create_api_token(
+    pool: &SqlitePool,
+    workspace_id: i64,
+    user_id: i64,
+    name: &str,
+    now: i64,
+) -> AppResult<ApiToken> {
+    let name = canonical_api_token_name(name)?;
+    let mut transaction = pool.begin().await?;
+    let existing = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM api_tokens WHERE workspace_id = ? AND user_id = ?",
+    )
+    .bind(workspace_id)
+    .bind(user_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    if existing >= MAX_API_TOKENS_PER_USER {
+        return Err(AppError::conflict("You can create at most 20 API tokens."));
+    }
+
+    let uid = Ulid::generate().to_string();
+    let token = format!("{API_TOKEN_PREFIX}{}", generate_token()?);
+    sqlx::query(
+        r#"
+        INSERT INTO api_tokens (uid, workspace_id, user_id, name, token, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        "#,
+    )
+    .bind(&uid)
+    .bind(workspace_id)
+    .bind(user_id)
+    .bind(&name)
+    .bind(&token)
+    .bind(now)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+
+    Ok(ApiToken {
+        uid,
+        name,
+        token,
+        created_at: format_timestamp(now)?,
+    })
+}
+
+pub async fn delete_api_token(
+    pool: &SqlitePool,
+    workspace_id: i64,
+    user_id: i64,
+    uid: &str,
+) -> AppResult<()> {
+    let deleted =
+        sqlx::query("DELETE FROM api_tokens WHERE workspace_id = ? AND user_id = ? AND uid = ?")
+            .bind(workspace_id)
+            .bind(user_id)
+            .bind(uid)
+            .execute(pool)
+            .await?
+            .rows_affected();
+    if deleted == 0 {
+        return Err(AppError::not_found("API token"));
+    }
+    Ok(())
+}
+
+fn canonical_api_token_name(value: &str) -> AppResult<String> {
+    let canonical = value.trim();
+    if !(1..=MAX_API_TOKEN_NAME_CHARS).contains(&canonical.chars().count())
+        || canonical.chars().any(char::is_control)
+    {
+        return Err(AppError::validation(
+            "Enter a token name of 1 to 64 characters without control characters.",
+        ));
+    }
+    Ok(canonical.to_owned())
 }
 
 pub async fn delete_session(pool: &SqlitePool, token_hash: &str) -> AppResult<()> {

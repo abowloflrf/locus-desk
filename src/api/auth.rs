@@ -12,7 +12,7 @@ use crate::{
     auth,
     error::AppResult,
     state::AppState,
-    workspace::{RequestContext, SessionInfo},
+    workspace::{RequestContext, SessionContext, SessionInfo},
 };
 
 const LOGIN_BODY_LIMIT_BYTES: usize = 8 * 1024;
@@ -61,7 +61,7 @@ async fn login(
 
 async fn logout(
     State(state): State<AppState>,
-    context: RequestContext,
+    context: SessionContext,
     jar: CookieJar,
 ) -> AppResult<(CookieJar, StatusCode)> {
     auth::delete_session(state.pool(), &context.token_hash).await?;

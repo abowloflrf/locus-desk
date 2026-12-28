@@ -12,7 +12,7 @@ use crate::{
     api::ApiJson,
     error::{AppError, AppResult},
     state::AppState,
-    workspace::RequestContext,
+    workspace::SessionContext,
 };
 
 pub fn router() -> Router<AppState> {
@@ -40,7 +40,7 @@ pub(super) async fn language(pool: &sqlx::SqlitePool, user_id: i64) -> AppResult
 
 async fn read_general(
     State(state): State<AppState>,
-    context: RequestContext,
+    context: SessionContext,
 ) -> AppResult<Json<GeneralSettings>> {
     Ok(Json(GeneralSettings {
         language: language(state.pool(), context.user_id).await?,
@@ -49,7 +49,7 @@ async fn read_general(
 
 async fn save_general(
     State(state): State<AppState>,
-    context: RequestContext,
+    context: SessionContext,
     ApiJson(input): ApiJson<GeneralSettings>,
 ) -> AppResult<Json<GeneralSettings>> {
     if !matches!(input.language.as_str(), "en" | "zh-CN") {
@@ -79,7 +79,7 @@ struct SaveSettings {
 
 async fn read(
     State(state): State<AppState>,
-    context: RequestContext,
+    context: SessionContext,
 ) -> AppResult<Json<AiSettings>> {
     let settings = sqlx::query_as::<_, AiSettings>(
         "SELECT base_url, model, api_key != '' AS has_api_key FROM ai_settings WHERE workspace_id = ? AND user_id = ?",
@@ -89,7 +89,7 @@ async fn read(
 
 async fn save(
     State(state): State<AppState>,
-    context: RequestContext,
+    context: SessionContext,
     ApiJson(input): ApiJson<SaveSettings>,
 ) -> AppResult<Json<AiSettings>> {
     validate_settings(&input)?;
@@ -145,7 +145,7 @@ struct ConnectionResult {
 
 async fn test_connection(
     State(state): State<AppState>,
-    context: RequestContext,
+    context: SessionContext,
     ApiJson(input): ApiJson<SaveSettings>,
 ) -> AppResult<Json<ConnectionResult>> {
     validate_settings(&input)?;

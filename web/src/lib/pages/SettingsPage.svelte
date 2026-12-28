@@ -3,6 +3,7 @@
 
   import { onMount, tick } from 'svelte';
   import { Tabs } from 'bits-ui';
+  import ApiTokenSettings from '../components/ApiTokenSettings.svelte';
   import ModelActions from '../components/ModelActions.svelte';
   import ProviderFields from '../components/ProviderFields.svelte';
   import GeneralSettings from '../components/GeneralSettings.svelte';
@@ -21,6 +22,7 @@
     ['general', 'General'],
     ['summary', 'Summary model'],
     ['translation', 'Translation model'],
+    ['tokens', 'API tokens'],
   ] as const;
   let active = $state('general');
   let saved = $state<AiSettings | null>(null);
@@ -163,11 +165,11 @@
     <h1 class="max-md:sr-only">{$t('Settings')}</h1>
   </header>
   <Tabs.Root bind:value={active} class="max-w-[640px]">
-    <Tabs.List aria-label={$t('Settings')} class="mb-4 flex gap-4 border-b max-sm:gap-0">
+    <Tabs.List aria-label={$t('Settings')} class="mb-4 flex gap-4 overflow-x-auto border-b">
       {#each tabs as [value, label] (value)}
         <Tabs.Trigger
           {value}
-          class="-mb-px border-b-2 border-transparent py-2 text-[13px] font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:border-foreground data-[state=active]:text-foreground max-sm:flex-1"
+          class="-mb-px shrink-0 whitespace-nowrap border-b-2 border-transparent py-2 text-[13px] font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:border-foreground data-[state=active]:text-foreground"
         >
           {$t(label)}
         </Tabs.Trigger>
@@ -238,5 +240,6 @@
       {#if success}<StatusMessage tone="success">{$t('Settings saved.')}</StatusMessage>{/if}
     </Tabs.Content>
     <Tabs.Content value="translation"><TranslationSettings /></Tabs.Content>
+    <Tabs.Content value="tokens"><ApiTokenSettings /></Tabs.Content>
   </Tabs.Root>
 </div>

@@ -90,6 +90,10 @@ impl AppError {
         )
     }
 
+    pub fn forbidden(message: impl Into<Cow<'static, str>>) -> Self {
+        Self::client(StatusCode::FORBIDDEN, "forbidden", message)
+    }
+
     pub fn client(
         status: StatusCode,
         code: &'static str,

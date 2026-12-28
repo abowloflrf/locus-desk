@@ -4,6 +4,7 @@ mod notes;
 mod settings;
 mod summaries;
 mod tasks;
+mod tokens;
 mod translation_settings;
 mod translations;
 
@@ -35,6 +36,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(notes::router())
         .merge(tasks::router())
         .merge(settings::router())
+        .merge(tokens::router())
         .merge(summaries::router())
         .merge(translation_settings::router())
         .merge(translations::router())
@@ -131,6 +133,12 @@ async fn enforce_same_origin(
     next: Next,
 ) -> Result<Response, AppError> {
     if is_safe_method(request.method()) {
+        return Ok(next.run(request).await);
+    }
+
+    if request.uri().path() != "/auth/login"
+        && crate::workspace::bearer_token(request.headers()).is_some()
+    {
         return Ok(next.run(request).await);
     }
 

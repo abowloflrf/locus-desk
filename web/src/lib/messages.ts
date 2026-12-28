@@ -518,6 +518,36 @@ export const chineseMessages = {
   'More article actions': '更多文章操作',
   'Show all tags ({count})': '展开全部标签（{count}）',
   'Show fewer tags': '收起标签',
+  'API tokens': 'API 密钥',
+  'Use personal API tokens for iOS Shortcuts, browser extensions, or scripts. Tokens cannot access Settings or manage other tokens.':
+    '个人 API 密钥可用于 iOS 快捷指令、浏览器插件或外部脚本。密钥无法访问设置页面或管理其他密钥。',
+  'Loading API tokens…': '正在加载 API 密钥…',
+  'Unable to load API tokens.': '无法加载 API 密钥。',
+  'Unable to create API token.': '无法创建 API 密钥。',
+  'Unable to revoke API token.': '无法吊销 API 密钥。',
+  'Token name': '密钥名称',
+  '{count} / {max} tokens': '{count} / {max} 个密钥',
+  'e.g. iPhone Shortcuts': '例如：iPhone 快捷指令',
+  Create: '创建',
+  'Enter a token name of 1 to 64 characters without control characters.':
+    '请输入 1 至 64 个字符的密钥名称，且不能包含控制字符。',
+  'You can create at most 20 API tokens.': '最多可创建 20 个 API 密钥。',
+  'API token created.': 'API 密钥已创建。',
+  'API token revoked.': 'API 密钥已吊销。',
+  'No API tokens yet': '暂无 API 密钥',
+  'Create a token to connect iOS Shortcuts or external clients.':
+    '创建一个密钥即可接入 iOS 快捷指令或其他外部客户端。',
+  'Created {date}': '创建于 {date}',
+  'Show token': '显示密钥',
+  'Hide token': '隐藏密钥',
+  Copy: '复制',
+  'Copy token for {name}': '复制 {name} 的密钥',
+  'Revoke {name}': '吊销 {name}',
+  'Revoke {name}?': '吊销 {name}？',
+  'Any shortcut or client using this token will stop working immediately.':
+    '使用此密钥的快捷指令或客户端将立即失效。',
+  Revoke: '吊销',
+  'API tokens cannot access this endpoint.': 'API 密钥无法访问此接口。',
 } as const;
 
 export type MessageKey = keyof typeof chineseMessages;

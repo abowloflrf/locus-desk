@@ -12,7 +12,7 @@ use crate::{
     error::{AppError, AppResult},
     state::AppState,
     translation::Settings,
-    workspace::RequestContext,
+    workspace::SessionContext,
 };
 
 const MAX_CONCURRENCY: i64 = 32;
@@ -110,7 +110,7 @@ pub(super) async fn apply_service_limit(
 
 async fn read(
     State(state): State<AppState>,
-    context: RequestContext,
+    context: SessionContext,
 ) -> AppResult<Json<Option<SettingsResponse>>> {
     let settings = load(state.pool(), context.workspace_id, context.user_id).await?;
     Ok(Json(settings.map(SettingsResponse::from)))
@@ -118,7 +118,7 @@ async fn read(
 
 async fn save(
     State(state): State<AppState>,
-    context: RequestContext,
+    context: SessionContext,
     ApiJson(input): ApiJson<SaveSettings>,
 ) -> AppResult<Json<SettingsResponse>> {
     let settings =
@@ -149,7 +149,7 @@ async fn save(
 
 async fn test_connection(
     State(state): State<AppState>,
-    context: RequestContext,
+    context: SessionContext,
     ApiJson(input): ApiJson<SaveSettings>,
 ) -> AppResult<Json<TestResult>> {
     let mut settings =
@@ -175,7 +175,7 @@ async fn test_connection(
 
 async fn list_models(
     State(state): State<AppState>,
-    context: RequestContext,
+    context: SessionContext,
     ApiJson(input): ApiJson<ModelsRequest>,
 ) -> AppResult<Json<ModelsResponse>> {
     let base_url = validate_base_url(&input.base_url)?;
