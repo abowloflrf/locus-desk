@@ -240,9 +240,9 @@
   }
 
   .note-composer :global(textarea) {
-    padding: 10px 14px;
+    padding: 12px 14px;
     font-size: 15px;
-    line-height: 24px;
+    line-height: 20px;
   }
 
   .composer-tools {
