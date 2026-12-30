@@ -146,12 +146,26 @@
     text-underline-offset: 2px;
   }
 
-  .prose-content table {
+  .prose-content .markdown-table-scroll,
+  .reader-content table {
     display: block;
     max-width: 100%;
     overflow-x: auto;
-    border-collapse: collapse;
     margin-block: 12px;
+  }
+
+  .markdown-table-scroll > table {
+    width: max-content;
+  }
+
+  .markdown-table-scroll :is(th, td) {
+    max-width: 22em;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .prose-content table {
+    border-collapse: collapse;
     font-size: 13px;
   }
 

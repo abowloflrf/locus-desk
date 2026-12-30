@@ -1,3 +1,4 @@
+import { deferred } from '../../test/deferred';
 import { mount, tick, unmount } from 'svelte';
 import { fromStore, writable } from 'svelte/store';
 import { highlightLibraryHtml } from '../library-content';
@@ -63,6 +64,26 @@ afterEach(() => {
 });
 
 describe('LibraryReader', () => {
+  it('renders the AI summary inline in the reading column instead of a side inspector', async () => {
+    vi.mocked(getLibraryContent).mockResolvedValue({
+      contentVersion: 3,
+      fetchedAt: '2026-08-24T03:00:00.000Z',
+      plainText: 'Two sections',
+      safeHtml: '<h2>First section</h2><p>One</p><h2>Last section</h2><p>Two</p>',
+    });
+    const { component, target } = mountReader();
+    try {
+      await vi.waitFor(() =>
+        expect(target.querySelector('.reader-column .ai-summary')).not.toBeNull(),
+      );
+      expect(target.querySelector('.reader-inspector, .inspector-drawer')).toBeNull();
+      expect(target.querySelector('button[aria-label="Article inspector"]')).toBeNull();
+      expect(target.querySelectorAll('.toc-markers > span')).toHaveLength(2);
+    } finally {
+      await unmount(component);
+    }
+  });
+
   it('tracks the visible heading and navigates the reader from its outline', async () => {
     vi.stubGlobal(
       'matchMedia',
@@ -125,7 +146,9 @@ describe('LibraryReader', () => {
       await tick();
       expect(trigger.getAttribute('aria-expanded')).toBe('false');
       trigger.dispatchEvent(pointer('pointerenter'));
-      await vi.waitFor(() => expect(document.querySelector('.toc-list a')).not.toBeNull());
+      await vi.waitFor(() =>
+        expect(document.querySelector('[data-slot="popover-content"] .toc-list a')).not.toBeNull(),
+      );
       expect(document.activeElement).toBe(previousFocus);
       const ruler = [...target.querySelectorAll<HTMLElement>('.toc-markers > span')];
       ruler.forEach((marker, index) => {
@@ -158,7 +181,9 @@ describe('LibraryReader', () => {
       );
       await vi.waitFor(() => expect(document.activeElement).toBe(headings[2]));
       expect(scrollTo).toHaveBeenLastCalledWith({ top: 1520, behavior: 'instant' });
-      await vi.waitFor(() => expect(document.querySelector('.toc-list')).toBeNull());
+      await vi.waitFor(() =>
+        expect(document.querySelector('[data-slot="popover-content"] .toc-list')).toBeNull(),
+      );
       trigger.click();
       await vi.waitFor(() =>
         expect(document.querySelector('[data-slot="popover-content"] a')).not.toBeNull(),
@@ -741,18 +766,4 @@ function libraryItem(overrides: Partial<LibraryItem> = {}): LibraryItem {
     updatedAt: '2026-08-24T03:00:00.000Z',
     ...overrides,
   };
-}
-
-function deferred<T>(): {
-  promise: Promise<T>;
-  reject: (cause: unknown) => void;
-  resolve: (value: T) => void;
-} {
-  let resolve!: (value: T) => void;
-  let reject!: (cause: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, reject, resolve };
 }

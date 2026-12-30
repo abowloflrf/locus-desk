@@ -103,6 +103,13 @@ export function renderMarkdown(
     else element.removeAttribute('class');
   }
 
+  for (const table of clean.querySelectorAll('table')) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'markdown-table-scroll';
+    table.before(wrapper);
+    wrapper.append(table);
+  }
+
   for (const anchor of clean.querySelectorAll('a')) {
     const href = anchor.getAttribute('href');
     if (!href || !isSafeLink(href)) {

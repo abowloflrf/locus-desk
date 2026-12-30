@@ -1,17 +1,18 @@
 @layer components {
   .page {
     width: min(100%, var(--page-width));
-    padding: 18px 20px 28px;
+    padding: 0 24px 28px;
     margin: 0 auto;
   }
 
   .page-header {
     display: flex;
-    min-height: 32px;
+    min-height: 44px;
     gap: 10px;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 14px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid var(--border);
   }
 
   .page-header h1 {
@@ -20,6 +21,14 @@
     font-weight: 600;
     line-height: 24px;
     letter-spacing: -0.02em;
+  }
+
+  .page-count {
+    padding-left: 10px;
+    margin-left: 10px;
+    border-left: 1px solid var(--border);
+    color: var(--muted-foreground);
+    font: 12px/1 var(--font-mono);
   }
 
   .page-header-actions {
@@ -49,7 +58,7 @@
     justify-content: space-between;
     color: var(--muted-foreground);
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 12px;
   }
 
   @media (min-width: 768px) and (hover: hover) and (pointer: fine) {
@@ -71,9 +80,75 @@
     margin: 14px auto 0;
   }
 
+  .auto-hide-scrollbar {
+    --pane-scrollbar-thumb: transparent;
+    scrollbar-width: thin;
+    scrollbar-color: var(--pane-scrollbar-thumb) transparent;
+  }
+
+  .auto-hide-scrollbar[data-scrollbar-visible='true'] {
+    --pane-scrollbar-thumb: var(--scrollbar-thumb);
+  }
+
+  @supports not (scrollbar-color: auto) {
+    .auto-hide-scrollbar {
+      scrollbar-width: auto;
+    }
+
+    .auto-hide-scrollbar::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    .auto-hide-scrollbar::-webkit-scrollbar-thumb {
+      background: var(--pane-scrollbar-thumb);
+      border-radius: 999px;
+    }
+
+    .auto-hide-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+  }
+
+  @media (min-width: 768px) {
+    .page-header {
+      position: sticky;
+      top: 0;
+      z-index: 12;
+      background: var(--glass-bar);
+      backdrop-filter: var(--bar-blur);
+    }
+  }
+
+  @media (min-width: 1200px) {
+    .workspace-main:has(> .page) {
+      container-type: inline-size;
+    }
+
+    .page .page-header {
+      margin-inline: calc(50% - 50cqw);
+      padding-inline: 18px;
+    }
+  }
+
   @media (max-width: 1199px) {
     .page {
       padding-top: 16px;
+    }
+
+    .page:not(.archive-page) .page-header,
+    .archive-page .page-header h1 {
+      position: absolute;
+      width: 1px;
+      min-height: 0;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .archive-page .page-header {
+      position: static;
+      border: 0;
     }
   }
 
@@ -88,6 +163,7 @@
       gap: 10px;
       align-items: center;
       margin-bottom: 10px;
+      border-bottom: 0;
     }
 
     .page-header h1 {

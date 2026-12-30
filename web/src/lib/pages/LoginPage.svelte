@@ -47,25 +47,24 @@
   }
 </script>
 
-<main class="login-page h-full overflow-y-auto bg-background px-6 py-12">
-  <div class="mx-auto flex min-h-full w-full max-w-[300px] flex-col justify-center gap-6">
+<main class="login-page">
+  <div class="login-panel">
     <a
       class="flex items-center gap-2 text-sm font-semibold"
       href="/"
       aria-label={$t('Locus Desk home')}
     >
-      <span
-        aria-hidden="true"
-        class="grid size-7 place-items-center rounded-md bg-primary text-primary-foreground">L</span
-      >
+      <img src="/icons/logo.svg" width="28" height="28" alt="" />
       <span>Locus Desk</span>
     </a>
     <section aria-labelledby="login-title">
-      <form class="login-form flex w-full flex-col gap-3" onsubmit={submit}>
+      <form class="login-form" onsubmit={submit}>
         <div>
           <h1 class="mb-1 text-lg font-semibold tracking-tight" id="login-title">{$t('Sign in')}</h1
           >
-          <p class="mb-0 text-[13px] text-muted-foreground">{$t('Access your personal workspace.')}</p>
+          <p class="mb-0 text-[13px] text-muted-foreground"
+            >{$t('Access your personal workspace.')}</p
+          >
         </div>
 
         <Field.Group>
@@ -98,7 +97,7 @@
         </Field.Group>
 
         {#if error}<Field.Error class="login-error">{error}</Field.Error>{/if}
-        <Button class="login-button w-full" disabled={busy} type="submit">
+        <Button class="login-button h-10 w-full" disabled={busy} type="submit">
           {#if busy}<Spinner data-icon="inline-start" />{/if}
           {busy ? $t('Signing in…') : $t('Sign in')}
         </Button>
@@ -106,3 +105,39 @@
     </section>
   </div>
 </main>
+
+<style>
+  .login-page {
+    display: grid;
+    height: 100%;
+    overflow-y: auto;
+    padding: 24px 16px;
+    background: var(--background);
+  }
+  .login-panel {
+    width: min(100%, 380px);
+    margin: auto;
+    padding: clamp(20px, 6vw, 32px);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--card);
+    box-shadow: 0 12px 40px color-mix(in oklab, var(--foreground) 6%, transparent);
+  }
+  .login-panel > a {
+    padding-bottom: 20px;
+    margin-bottom: 22px;
+    border-bottom: 1px solid var(--border);
+  }
+  .login-form {
+    display: grid;
+    gap: 20px;
+  }
+  .login-form :global(input) {
+    height: 40px;
+  }
+  @media (max-width: 767px) {
+    .login-form :global(input) {
+      font-size: 16px;
+    }
+  }
+</style>

@@ -1,3 +1,4 @@
+import { deferred } from './test/deferred';
 import { redo, undo } from '@codemirror/commands';
 import { EditorView } from 'codemirror';
 import { mount, tick, unmount } from 'svelte';
@@ -211,7 +212,7 @@ describe('App session generations', () => {
         await vi.waitFor(() => expect(getSession).toHaveBeenCalledTimes(2));
         const staleSignal = vi.mocked(getSession).mock.calls[1]?.[0];
 
-        target.querySelector<HTMLButtonElement>('[aria-label="Sign out"]')?.click();
+        await signOutFromSettings(target);
         await vi.waitFor(() => expect(target.querySelector('.login-page')).not.toBeNull());
         expect(staleSignal?.aborted).toBe(true);
         await signIn(target);
@@ -245,12 +246,13 @@ describe('App session generations', () => {
         ),
       );
 
-      target.querySelector<HTMLButtonElement>('[aria-label="Sign out"]')?.click();
+      await signOutFromSettings(target);
       await vi.waitFor(() => expect(target.querySelector('.login-page')).not.toBeNull());
       await signIn(target);
 
       await vi.waitFor(() => expect(currentUsername(target)).toBe('new-owner'));
-      await vi.waitFor(() => expect(document.activeElement?.id).toBe('note-composer-input'));
+      expect(window.location.pathname).toBe('/settings');
+      await vi.waitFor(() => expect(document.activeElement?.id).toBe('main-content'));
       expect(target.querySelector('.global-notice')).toBeNull();
     } finally {
       await unmount(component);
@@ -593,7 +595,7 @@ describe('Memo focus view', () => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn((query: string) => ({
-        matches: query === '(max-width: 1199px)',
+        matches: ['(max-width: 1199px)', '(max-width: 1023px)'].includes(query),
         addEventListener: vi.fn(),
         removeEventListener: vi.fn(),
         addListener: vi.fn(),
@@ -611,7 +613,9 @@ describe('Memo focus view', () => {
       });
       row.click();
       await vi.waitFor(() => expect(window.location.pathname).toBe('/library/article-1'));
-      expect(target.querySelector('#library-reader-title')?.textContent).toBe('Saved article');
+      await vi.waitFor(() =>
+        expect(target.querySelector('#library-reader-title')?.textContent).toBe('Saved article'),
+      );
       window.history.back();
       await vi.waitFor(() => expect(window.location.pathname).toBe('/library'));
       await vi.waitFor(() => expect(target.querySelector('.library-reader')).toBeNull());
@@ -985,6 +989,16 @@ function mountApp(): { component: ReturnType<typeof mount>; target: HTMLDivEleme
   return { component: mount(App, { target }), target };
 }
 
+async function signOutFromSettings(target: HTMLElement): Promise<void> {
+  target.querySelector<HTMLAnchorElement>('.sidebar-footer a[href="/settings"]')!.click();
+  const button = await vi.waitFor(() => {
+    const signOut = target.querySelector<HTMLButtonElement>('.account-section button');
+    expect(signOut).toBeTruthy();
+    return signOut!;
+  });
+  button.click();
+}
+
 async function signIn(target: HTMLElement): Promise<void> {
   const username = target.querySelector<HTMLInputElement>('input[autocomplete="username"]')!;
   const password = target.querySelector<HTMLInputElement>(
@@ -1013,18 +1027,4 @@ function session(username: string, today: string): SessionInfo {
       uid: `workspace-${username}`,
     },
   };
-}
-
-function deferred<T>(): {
-  promise: Promise<T>;
-  reject: (cause: unknown) => void;
-  resolve: (value: T) => void;
-} {
-  let resolve!: (value: T) => void;
-  let reject!: (cause: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, reject, resolve };
 }

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#53759b" />
+      <stop offset="100%" stop-color="#2c4460" />
+    </linearGradient>
+    <linearGradient id="shelf" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#d2dfec" />
+      <stop offset="100%" stop-color="#e8eff6" />
+    </linearGradient>
+    <linearGradient id="locus" x1="20%" y1="15%" x2="85%" y2="85%">
+      <stop offset="0%" stop-color="#fae0a8" />
+      <stop offset="100%" stop-color="#e3b15e" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#bg)" />
+  <rect
+    x="0.75"
+    y="0.75"
+    width="62.5"
+    height="62.5"
+    rx="14.25"
+    fill="none"
+    stroke="#ffffff"
+    stroke-opacity="0.14"
+    stroke-width="1"
+  />
+  <g>
+    <path
+      d="M15 20A3 3 0 0 1 18 17H22.5A3 3 0 0 1 25.5 20V40.5H46A3 3 0 0 1 49 43.5V48A3 3 0 0 1 46 51H18A3 3 0 0 1 15 48Z"
+      fill="#17283c"
+      opacity="0.26"
+    />
+    <circle cx="41.5" cy="24.5" r="7.5" fill="#17283c" opacity="0.22" />
+    <path
+      d="M15 18A3 3 0 0 1 18 15H22.5A3 3 0 0 1 25.5 18V38.5H46A3 3 0 0 1 49 41.5V46A3 3 0 0 1 46 49H18A3 3 0 0 1 15 46Z"
+      fill="#e4ecf4"
+    />
+    <path
+      d="M15 18A3 3 0 0 1 18 15H22.5A3 3 0 0 1 25.5 18V38.5L15.88 48.12A3 3 0 0 1 15 46Z"
+      fill="#faf9f5"
+    />
+    <path
+      d="M25.5 38.5H46A3 3 0 0 1 49 41.5V46A3 3 0 0 1 46 49H18A3 3 0 0 1 15.88 48.12Z"
+      fill="url(#shelf)"
+    />
+    <circle cx="41.5" cy="22.5" r="7.5" fill="url(#locus)" />
+  </g>
+</svg>

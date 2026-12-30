@@ -62,6 +62,7 @@
   let focusMainRequested = $state(false);
   let searchOpen = $state(false);
   let focusComposerOnOpen = $state(true);
+  let todoCount = $state<number | null>(null);
   let todoRailOpen = $state(readTodoRailPreference());
   let libraryFocusUid = $state<string | null>(null);
   const historyKey = 'locusMemoView';
@@ -377,10 +378,7 @@
   <main
     class="boot-screen grid min-h-dvh place-content-center justify-items-center gap-4 px-8 py-[calc(2rem+env(safe-area-inset-top))] text-center"
   >
-    <span
-      class="grid size-8 place-items-center rounded-lg bg-primary text-sm font-bold text-primary-foreground"
-      aria-hidden="true">L</span
-    >
+    <img src="/icons/logo.svg" width="32" height="32" alt="" />
     <div class="grid max-w-md gap-1.5">
       <h1 class="text-xl font-semibold tracking-tight">{$t('Workspace unavailable')}</h1>
       <p class="text-sm leading-6 text-muted-foreground">{notice}</p>
@@ -419,12 +417,12 @@
     <AppShell
       bind:mainContent
       current={route as ProtectedRoute}
-      {immersive}
+      immersive={immersive || Boolean(libraryUidFromPath(pathname))}
       {notice}
       onDismissNotice={() => (authError = null)}
-      onLogout={handleLogout}
       onNavigate={navigate}
       onSearch={openSearch}
+      onTodoCount={(count) => (todoCount = count)}
       onToggleTodoRail={toggleTodoRail}
       refreshToken={taskRefreshToken}
       {session}
@@ -464,7 +462,7 @@
         {#await import('./lib/pages/SettingsPage.svelte')}
           {@render openingPage()}
         {:then { default: SettingsPage }}
-          <SettingsPage />
+          <SettingsPage onLogout={handleLogout} {session} />
         {:catch}
           {@render pageUnavailable()}
         {/await}
@@ -496,7 +494,8 @@
                   variant={todoRailOpen ? 'secondary' : 'outline'}
                 >
                   <PanelRight data-icon="inline-start" aria-hidden="true" />
-                  {$t('Todo')}
+                  {#if todoRailOpen}{$t('Todo')}{/if}
+                  {#if todoCount !== null}<span class="font-mono text-xs">{todoCount}</span>{/if}
                 </Button>
               {/snippet}
             </NotesPage>
@@ -533,10 +532,7 @@
     class="boot-screen grid min-h-dvh place-content-center justify-items-center gap-4 px-8 py-[calc(2rem+env(safe-area-inset-top))] text-center"
     aria-live="polite"
   >
-    <span
-      class="grid size-8 place-items-center rounded-lg bg-primary text-sm font-bold text-primary-foreground"
-      aria-hidden="true">L</span
-    >
+    <img src="/icons/logo.svg" width="32" height="32" alt="" />
     <p class="flex items-center gap-2 text-sm text-muted-foreground">
       <Spinner />
       {$t('Opening your workspace…')}

@@ -35,6 +35,7 @@
   <Input
     id={urlId}
     type="url"
+    class="font-mono text-[13px]"
     bind:value={baseUrl}
     oninput={onProviderInput}
     {disabled}
@@ -62,7 +63,10 @@
     aria-invalid={Boolean(errors.apiKey)}
     aria-describedby={errors.apiKey ? `${keyId}-error` : `${keyId}-hint`}
   />
-  <Field.Description id={`${keyId}-hint`}>
+  <Field.Description
+    class={changed ? 'font-medium text-destructive' : undefined}
+    id={`${keyId}-hint`}
+  >
     {changed
       ? $t('New address. Saving without a key removes the previous key.')
       : saved?.hasApiKey

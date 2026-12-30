@@ -101,39 +101,55 @@
 
 <style>
   .note-timeline {
-    animation: content-enter 180ms ease both;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    padding-top: 8px;
   }
 
   .note-day > h2 {
-    padding: 16px 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 2px 10px;
     margin: 0;
     color: var(--muted-foreground);
     font-size: 12px;
     font-weight: 600;
-    letter-spacing: 0.015em;
+    letter-spacing: 0.02em;
+  }
+
+  .note-day > h2::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: color-mix(in oklab, var(--border) 55%, transparent);
   }
 
   .note-day > .pinned-heading {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--foreground);
+    gap: 6px;
+    color: var(--primary);
+  }
+
+  .note-day > .pinned-heading::after {
+    background: color-mix(in oklab, var(--primary) 24%, var(--border));
   }
 
   .note-day-list {
-    display: grid;
-    gap: 8px;
-    padding-bottom: 4px;
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
   }
 
-  @keyframes content-enter {
-    from {
-      opacity: 0;
-      transform: translateY(4px);
+  @media (max-width: 767px) {
+    .note-timeline {
+      gap: 18px;
+      padding-top: 4px;
     }
-    to {
-      opacity: 1;
-      transform: translateY(0);
+
+    .note-day-list {
+      gap: 10px;
     }
   }
 </style>

@@ -3,15 +3,14 @@
 
   import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
   import ListTodo from '@lucide/svelte/icons/list-todo';
-  import LogOut from '@lucide/svelte/icons/log-out';
   import PanelRightClose from '@lucide/svelte/icons/panel-right-close';
   import Search from '@lucide/svelte/icons/search';
   import { onMount, type Snippet } from 'svelte';
 
   import type { SessionInfo } from '../api/types';
   import { routeLabel, type ProtectedRoute } from '../routes';
+  import { autoHideScrollbar } from '../utils/scrollbar';
   import Sidebar from './Sidebar.svelte';
-  import TaskBoard from './TaskBoard.svelte';
   import * as Alert from './ui/alert';
   import { Button } from './ui/button';
   import * as Sheet from './ui/sheet';
@@ -23,13 +22,13 @@
     mainContent = $bindable(),
     immersive = false,
     todoRailOpen = true,
+    onTodoCount,
     onToggleTodoRail,
     session,
     refreshToken = 0,
     children,
     onNavigate,
     onSearch,
-    onLogout,
     notice = null,
     onDismissNotice,
   }: {
@@ -37,20 +36,61 @@
     mainContent?: HTMLElement;
     immersive?: boolean;
     todoRailOpen?: boolean;
+    onTodoCount?: (count: number | null) => void;
     onToggleTodoRail?: () => void;
     session: SessionInfo;
     refreshToken?: number;
     children: Snippet;
     onNavigate: (route: ProtectedRoute, replace?: boolean) => void;
     onSearch?: () => void;
-    onLogout: () => void | Promise<void>;
     notice?: string | null;
     onDismissNotice: () => void;
   } = $props();
 
-  let compact = $state(false);
-  let mobile = $state(false);
-  let sidebarCollapsed = $state(window.localStorage.getItem('locus:sidebar-collapsed') === 'true');
+  const compactMedia = window.matchMedia('(max-width: 1199px)');
+  const mobileMedia = window.matchMedia('(max-width: 767px)');
+  let compact = $state(compactMedia.matches);
+  let mobile = $state(mobileMedia.matches);
+  const widthKey = 'locus:todo-width';
+  const sidebarKey = 'locus:sidebar-collapsed';
+  const minWidth = 260;
+  const maxWidth = 420;
+
+  function preference(key: string): string | null {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  function persist(key: string, value: number | boolean): void {
+    try {
+      localStorage.setItem(key, String(value));
+    } catch {
+      // Keep in-memory layout when storage is blocked.
+    }
+  }
+
+  const savedWidth = Number(preference(widthKey));
+  let railWidth = $state(savedWidth >= minWidth && savedWidth <= maxWidth ? savedWidth : 296);
+  let drag = $state<{ x: number; width: number } | null>(null);
+  let sidebarCollapsed = $state(preference(sidebarKey) === 'true');
+
+  function resize(width: number): void {
+    railWidth = Math.min(maxWidth, Math.max(minWidth, Math.round(width)));
+  }
+
+  function resizeByKey(event: KeyboardEvent): void {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') resize(railWidth + 16);
+    else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') resize(railWidth - 16);
+    else if (event.key === 'Home') resize(minWidth);
+    else if (event.key === 'End') resize(maxWidth);
+    else return;
+    event.preventDefault();
+    persist(widthKey, railWidth);
+  }
+
   let todoDrawerOpen = $state(false);
   let topbarHidden = $state(false);
   let topbarScrolled = $state(false);
@@ -63,9 +103,8 @@
   const hasCompactTodoDrawer = $derived(compact && !mobile && current !== 'tasks');
 
   onMount(() => {
-    const compactMedia = window.matchMedia('(max-width: 1199px)');
-    const mobileMedia = window.matchMedia('(max-width: 767px)');
     const updateCompact = () => {
+      drag = null;
       compact = compactMedia.matches;
       if (!compact) todoDrawerOpen = false;
     };
@@ -86,6 +125,7 @@
 
   $effect(() => {
     current;
+    drag = null;
     todoDrawerOpen = false;
     topbarHidden = false;
     lastScrollTop = 0;
@@ -103,7 +143,7 @@
 
   function toggleSidebar(): void {
     sidebarCollapsed = !sidebarCollapsed;
-    window.localStorage.setItem('locus:sidebar-collapsed', String(sidebarCollapsed));
+    persist(sidebarKey, sidebarCollapsed);
   }
 
   function handleWorkspaceScroll(event: Event): void {
@@ -152,10 +192,8 @@
   <Sidebar
     blocked={(compact && todoDrawerOpen) || immersive}
     collapsed={sidebarCollapsed}
-    {compact}
     {current}
     {mobile}
-    {onLogout}
     {onNavigate}
     {onSearch}
     onToggleCollapsed={toggleSidebar}
@@ -164,19 +202,23 @@
   />
 
   <div
+    style:--todo-width={railWidth + 'px'}
     class={[
       'workspace-stage',
+      { resizing: drag !== null },
       { 'has-todo-rail': hasDesktopTodoRail, 'todo-rail-open': showDesktopTodoRail },
     ]}
   >
     <div
-      class="workspace-column"
+      class="workspace-column auto-hide-scrollbar"
       inert={compact && todoDrawerOpen}
       onscroll={handleWorkspaceScroll}
+      {@attach autoHideScrollbar}
     >
       <header
         class={[
           'compact-topbar',
+          { 'library-bar': current === 'library' },
           { 'topbar-hidden': topbarHidden, 'topbar-scrolled': topbarScrolled },
         ]}
       >
@@ -217,17 +259,6 @@
               <Search />
             </Button>
           {/if}
-          <Button
-            aria-label={$t('Sign out')}
-            class="hidden max-[767px]:inline-flex"
-            onclick={() => void onLogout()}
-            size="icon"
-            title={$t('Sign out')}
-            type="button"
-            variant="ghost"
-          >
-            <LogOut />
-          </Button>
         </div>
       </header>
       <main bind:this={mainContent} class="workspace-main" id="main-content" tabindex="-1">
@@ -236,13 +267,41 @@
     </div>
 
     {#if hasDesktopTodoRail}
+      {#if showDesktopTodoRail}
+        <div
+          class="rail-handle"
+          role="slider"
+          tabindex="0"
+          dir="rtl"
+          aria-label={$t('Resize Todo panel')}
+          aria-controls="todo-panel"
+          aria-valuemin={minWidth}
+          aria-valuemax={maxWidth}
+          aria-valuenow={railWidth}
+          aria-valuetext={railWidth + ' px'}
+          onkeydown={resizeByKey}
+          onpointerdown={(event) => {
+            if (!event.isPrimary || event.button !== 0) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag = { x: event.clientX, width: railWidth };
+          }}
+          onpointermove={(event) => {
+            if (drag && event.isPrimary) resize(drag.width + drag.x - event.clientX);
+          }}
+          onlostpointercapture={() => {
+            drag = null;
+            persist(widthKey, railWidth);
+          }}
+        ></div>
+      {/if}
       <aside
         aria-hidden={!showDesktopTodoRail}
         aria-label={$t('Todo tasks')}
-        class="todo-rail"
+        class="todo-rail auto-hide-scrollbar"
         id="todo-panel"
         inert={!showDesktopTodoRail}
         tabindex="-1"
+        {@attach autoHideScrollbar}
       >
         <header class="todo-rail-header">
           <h2 class="todo-rail-title">{$t('Todo')}</h2>
@@ -274,7 +333,7 @@
           </div>
         </header>
         <div class="todo-content">
-          <TaskBoard mode="todo" {refreshToken} today={session.workspace.today} />
+          {@render todoBoard(onTodoCount)}
         </div>
       </aside>
     {/if}
@@ -307,23 +366,39 @@
           <ArrowUpRight data-icon="inline-end" aria-hidden="true" />
         </Button>
       </Sheet.Header>
-      <TaskBoard mode="todo" {refreshToken} today={session.workspace.today} />
+      {@render todoBoard()}
     </Sheet.Content>
   </Sheet.Root>
 {/if}
 
+{#snippet todoBoard(onCount?: (count: number | null) => void)}
+  {#await import('./TaskBoard.svelte')}
+    <p role="status">{$t('Loading tasks…')}</p>
+  {:then { default: TaskBoard }}
+    <TaskBoard {onCount} mode="todo" {refreshToken} today={session.workspace.today} />
+  {:catch}
+    <p role="alert">{$t('Unable to load tasks.')}</p>
+  {/await}
+{/snippet}
+
 <style>
   .app-shell {
-    --sidebar-rail-width: 64px;
+    --sidebar-rail-width: 52px;
     --mobile-navigation-content-height: 56px;
-    --mobile-navigation-safe-space: max(8px, env(safe-area-inset-bottom));
+    --mobile-navigation-safe-space: max(12px, env(safe-area-inset-bottom));
 
     display: grid;
     height: 100%;
     min-height: 0;
-    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-columns: 216px minmax(0, 1fr);
     overflow: hidden;
-    background: var(--background);
+    background:
+      radial-gradient(
+        ellipse at top left,
+        color-mix(in oklab, var(--primary) 7%, transparent),
+        transparent 58%
+      ),
+      var(--sidebar);
   }
 
   .app-shell.sidebar-collapsed {
@@ -356,6 +431,46 @@
     min-height: 0;
     grid-template-columns: minmax(0, 1fr);
     overflow: hidden;
+    background: var(--background);
+  }
+
+  @media (min-width: 768px) {
+    .workspace-stage {
+      border-left: 1px solid var(--border);
+    }
+  }
+
+  .rail-handle {
+    position: absolute;
+    z-index: 19;
+    inset-block: 0;
+    right: calc(var(--todo-width) - 5px);
+    width: 10px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  .rail-handle::after {
+    content: '';
+    display: block;
+    width: 2px;
+    height: 100%;
+    margin: auto;
+  }
+
+  .rail-handle:is(:hover, :focus-visible),
+  .resizing .rail-handle {
+    outline: none;
+  }
+
+  .rail-handle:is(:hover, :focus-visible)::after,
+  .resizing .rail-handle::after {
+    background: var(--primary);
+  }
+
+  .workspace-stage.resizing {
+    transition: none;
+    user-select: none;
   }
 
   .workspace-column {
@@ -363,11 +478,38 @@
     min-height: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    scrollbar-width: thin;
+  }
+
+  .workspace-column:has(
+    > .workspace-main > :global(.notes-page:not([hidden])),
+    > .workspace-main > :global(.archive-page:not([hidden]))
+  ) {
+    background: var(--feed-canvas);
+    --glass-bar: color-mix(in oklab, var(--feed-canvas) 87%, transparent);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .workspace-column:has(
+      > .workspace-main > :global(.notes-page:not([hidden])),
+      > .workspace-main > :global(.archive-page:not([hidden]))
+    ) {
+      --glass-bar: var(--feed-canvas);
+    }
   }
 
   .workspace-main {
     min-width: 0;
+  }
+
+  @media (min-width: 1024px) {
+    /* Let the desktop Library split view own its two independent pane scrollbars. */
+    .workspace-column:has(> .workspace-main > :global(.library-page:not([hidden]))) {
+      overflow: clip;
+    }
+
+    .workspace-main:has(> :global(.library-page:not([hidden]))) {
+      height: 100%;
+    }
   }
 
   .workspace-main:focus {
@@ -392,22 +534,24 @@
     min-width: 0;
     height: 100%;
     flex-direction: column;
-    padding: 14px 12px 24px;
     overflow-x: hidden;
     overflow-y: auto;
     background: var(--card);
     border-left: 1px solid var(--border);
-    scrollbar-width: thin;
   }
 
   .todo-rail-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
     display: flex;
-    min-height: 30px;
+    min-height: 44px;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: 10px;
-    padding-inline: 4px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    padding-inline: 16px 12px;
   }
 
   .todo-rail-title {
@@ -428,6 +572,7 @@
   .todo-content {
     width: 100%;
     min-width: 0;
+    padding: 14px 12px 24px;
   }
 
   @media (min-width: 1200px) {
@@ -436,12 +581,11 @@
     }
 
     .workspace-stage.has-todo-rail.todo-rail-open {
-      grid-template-columns: minmax(0, 1fr) 336px;
+      grid-template-columns: minmax(0, 1fr) var(--todo-width);
     }
 
     .workspace-stage.has-todo-rail .todo-rail {
       opacity: 0;
-      padding-inline: 0;
       border-left-color: transparent;
       pointer-events: none;
       transform: translateX(12px);
@@ -455,7 +599,6 @@
 
     .workspace-stage.has-todo-rail.todo-rail-open .todo-rail {
       opacity: 1;
-      padding-inline: 12px;
       border-left-color: var(--border);
       pointer-events: auto;
       transform: translateX(0);
@@ -470,7 +613,7 @@
 
   @media (min-width: 1200px) and (prefers-reduced-motion: no-preference) {
     .app-shell,
-    .workspace-stage.has-todo-rail {
+    .workspace-stage.has-todo-rail:not(.resizing) {
       transition: grid-template-columns 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
     }
   }
@@ -483,7 +626,6 @@
 
     .workspace-stage {
       display: block;
-      height: 100%;
     }
 
     .workspace-column {
@@ -499,7 +641,8 @@
       grid-template-columns: 1fr auto 1fr;
       align-items: center;
       padding: calc(6px + env(safe-area-inset-top)) 20px 6px;
-      background: var(--sidebar);
+      background: var(--glass-bar);
+      backdrop-filter: var(--bar-blur);
       border-bottom: 1px solid var(--border);
       transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
       will-change: transform;
@@ -525,7 +668,24 @@
     }
   }
 
+  @media (min-width: 768px) and (max-width: 1199px) {
+    .compact-topbar.library-bar {
+      display: none;
+    }
+    .compact-topbar > a {
+      display: none;
+    }
+    .compact-topbar {
+      grid-template-columns: 1fr auto;
+      min-height: 44px;
+    }
+  }
+
   @media (max-width: 767px) {
+    .workspace-stage {
+      height: 100%;
+    }
+
     .app-shell {
       display: block;
     }
@@ -536,7 +696,7 @@
       padding-bottom: 0;
       padding-right: calc(16px + env(safe-area-inset-right));
       padding-left: calc(16px + env(safe-area-inset-left));
-      background: var(--background);
+      background: var(--glass-bar);
     }
 
     .compact-topbar:not(.topbar-scrolled) {
@@ -545,6 +705,15 @@
 
     .compact-topbar.topbar-hidden:not(:focus-within) {
       transform: translateY(-100%);
+    }
+
+    .compact-topbar.topbar-hidden:not(:focus-within)::after {
+      content: '';
+      position: absolute;
+      inset: 100% 0 auto;
+      height: 12px;
+      background: linear-gradient(to bottom, var(--background), transparent);
+      pointer-events: none;
     }
 
     .compact-topbar:focus-within {
@@ -570,14 +739,24 @@
       );
     }
 
-    .app-shell.immersive :global(.sidebar),
-    .app-shell.immersive .compact-topbar {
-      display: none;
-    }
-
     .app-shell.immersive .workspace-column {
       padding-bottom: 0;
       scroll-padding-block: 0;
+    }
+  }
+
+  .app-shell.immersive :global(.sidebar),
+  .app-shell.immersive .compact-topbar {
+    display: none;
+  }
+
+  @media (min-width: 768px) {
+    .app-shell.immersive {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .app-shell.immersive .workspace-stage {
+      border-left: 0;
     }
   }
 

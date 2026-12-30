@@ -22,10 +22,12 @@
     mode,
     today,
     refreshToken = 0,
+    onCount,
   }: {
     mode: 'todo' | 'all';
     today: string;
     refreshToken?: number;
+    onCount?: (count: number | null) => void;
   } = $props();
 
   let tasks = $state<Task[]>([]);
@@ -64,7 +66,16 @@
       .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '')),
   );
 
-  onDestroy(() => activeController?.abort());
+  $effect(() => {
+    onCount?.(loading || loadError ? null : openTasks.length);
+  });
+
+  let disposed = false;
+  onDestroy(() => {
+    disposed = true;
+    requestId++;
+    activeController?.abort();
+  });
 
   $effect(() => {
     const nextKey = loadKey;
@@ -74,6 +85,7 @@
   });
 
   async function loadCollection(): Promise<void> {
+    if (disposed) return;
     const id = ++requestId;
     activeController?.abort();
     activeController = new AbortController();
@@ -270,7 +282,10 @@
 >
   {#if mode === 'all'}
     <header class="page-header max-md:sr-only">
-      <h1>{$t('Tasks')}</h1>
+      <h1
+        >{$t('Tasks')}{#if !loading && !loadError}<span class="page-count">{openTasks.length}</span
+          >{/if}</h1
+      >
     </header>
   {/if}
 
@@ -380,8 +395,9 @@
     min-height: 0;
   }
   .task-list {
+    container: tasks / inline-size;
     display: grid;
-    gap: 2px;
+    grid-template-columns: minmax(0, 1fr);
   }
   .completed-section {
     margin-top: 20px;
@@ -417,8 +433,8 @@
     color: var(--muted-foreground);
   }
   @media (max-width: 767px) {
-    .task-list {
-      gap: 0;
+    .completed-toggle {
+      min-height: 44px;
     }
     .completed-section {
       margin-top: 24px;

@@ -60,7 +60,6 @@ describe('AppShell modal boundaries and responsive navigation', () => {
         current: 'library',
         immersive: true,
         onDismissNotice: vi.fn(),
-        onLogout: vi.fn(),
         onNavigate: vi.fn(),
         session,
       },
@@ -84,7 +83,6 @@ describe('AppShell modal boundaries and responsive navigation', () => {
         children,
         current: 'notes',
         onDismissNotice: vi.fn(),
-        onLogout: vi.fn(),
         onNavigate: vi.fn(),
         session,
       },
@@ -102,6 +100,8 @@ describe('AppShell modal boundaries and responsive navigation', () => {
         '/tasks',
       ]);
       expect(target.querySelector('.todo-trigger')).toBeNull();
+      expect(listTasks).not.toHaveBeenCalled();
+      expect(target.querySelector('.compact-topbar [aria-label="Sign out"]')).toBeNull();
     } finally {
       await unmount(component);
     }
@@ -129,7 +129,6 @@ describe('AppShell modal boundaries and responsive navigation', () => {
         current: 'notes',
         notice: 'Refresh failed.',
         onDismissNotice: vi.fn(),
-        onLogout: vi.fn(),
         onNavigate: vi.fn(),
         session,
       },
@@ -161,53 +160,55 @@ describe('AppShell modal boundaries and responsive navigation', () => {
     }
   });
 
-  it('keeps the sidebar toggle focused and persists both desktop states', async () => {
-    vi.mocked(window.matchMedia).mockImplementation(
-      (query) =>
-        ({
-          addEventListener: vi.fn(),
-          matches: false,
-          media: query,
-          removeEventListener: vi.fn(),
-        }) as unknown as MediaQueryList,
-    );
-    localStorage.setItem('locus:sidebar-collapsed', 'true');
-    const target = document.createElement('div');
-    document.body.append(target);
-    const children = createRawSnippet(() => ({ render: () => '<h1>Memos</h1>' }));
-    const component = mount(AppShell, {
-      props: {
-        children,
-        current: 'notes',
-        onDismissNotice: vi.fn(),
-        onLogout: vi.fn(),
-        onNavigate: vi.fn(),
-        session,
-      },
-      target,
-    });
+  it.each(['notes', 'library'] as const)(
+    'keeps sidebar focus and persists both states on %s at 1280px',
+    async (current) => {
+      vi.mocked(window.matchMedia).mockImplementation(
+        (query) =>
+          ({
+            addEventListener: vi.fn(),
+            matches: Number(query.match(/max-width: (\d+)px/)?.[1]) >= 1280,
+            media: query,
+            removeEventListener: vi.fn(),
+          }) as unknown as MediaQueryList,
+      );
+      localStorage.setItem('locus:sidebar-collapsed', 'true');
+      const target = document.createElement('div');
+      document.body.append(target);
+      const children = createRawSnippet(() => ({ render: () => '<h1>Memos</h1>' }));
+      const component = mount(AppShell, {
+        props: {
+          children,
+          current,
+          onDismissNotice: vi.fn(),
+          onNavigate: vi.fn(),
+          session,
+        },
+        target,
+      });
 
-    try {
-      await tick();
-      const toggle = target.querySelector<HTMLButtonElement>('.sidebar-toggle')!;
-      const navigation = target.querySelector<HTMLElement>('#sidebar-navigation')!;
-      expect(toggle.getAttribute('aria-controls')).toBe(navigation.id);
-      expect(toggle.getAttribute('aria-expanded')).toBe('false');
-      toggle.focus();
-
-      for (const expanded of [true, false]) {
-        toggle.click();
+      try {
         await tick();
-        expect(target.querySelector('.sidebar-toggle')).toBe(toggle);
-        expect(document.activeElement).toBe(toggle);
-        expect(toggle.getAttribute('aria-expanded')).toBe(String(expanded));
-        expect(localStorage.getItem('locus:sidebar-collapsed')).toBe(String(!expanded));
+        const toggle = target.querySelector<HTMLButtonElement>('.sidebar-toggle')!;
+        const navigation = target.querySelector<HTMLElement>('#sidebar-navigation')!;
+        expect(toggle.getAttribute('aria-controls')).toBe(navigation.id);
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+        toggle.focus();
+
+        for (const expanded of [true, false]) {
+          toggle.click();
+          await tick();
+          expect(target.querySelector('.sidebar-toggle')).toBe(toggle);
+          expect(document.activeElement).toBe(toggle);
+          expect(toggle.getAttribute('aria-expanded')).toBe(String(expanded));
+          expect(localStorage.getItem('locus:sidebar-collapsed')).toBe(String(!expanded));
+        }
+      } finally {
+        localStorage.removeItem('locus:sidebar-collapsed');
+        await unmount(component);
       }
-    } finally {
-      localStorage.removeItem('locus:sidebar-collapsed');
-      await unmount(component);
-    }
-  });
+    },
+  );
 
   it('renders unified desktop navigation and a toggleable Todo context rail on Memos', async () => {
     vi.stubGlobal(
@@ -232,7 +233,6 @@ describe('AppShell modal boundaries and responsive navigation', () => {
         children,
         current: 'notes',
         onDismissNotice: vi.fn(),
-        onLogout: vi.fn(),
         onNavigate,
         onToggleTodoRail,
         session,
@@ -255,6 +255,19 @@ describe('AppShell modal boundaries and responsive navigation', () => {
       expect(stage.classList.contains('has-todo-rail')).toBe(true);
       expect(stage.classList.contains('todo-rail-open')).toBe(true);
       expect(inertState(todoRail)).toBe(false);
+      await vi.waitFor(() => expect(listTasks).toHaveBeenCalledOnce());
+
+      const slider = target.querySelector<HTMLElement>('[role="slider"]')!;
+      slider.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'End' }));
+      slider.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowLeft' }));
+      await tick();
+      expect(slider.getAttribute('aria-valuenow')).toBe(slider.getAttribute('aria-valuemax'));
+      slider.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowRight' }));
+      await tick();
+      expect(Number(slider.getAttribute('aria-valuenow'))).toBeLessThan(
+        Number(slider.getAttribute('aria-valuemax')),
+      );
+      expect(localStorage.getItem('locus:todo-width')).toBe(slider.getAttribute('aria-valuenow'));
 
       target.querySelector<HTMLButtonElement>('[aria-label="Hide Todo panel"]')?.click();
       expect(onToggleTodoRail).toHaveBeenCalledOnce();
@@ -262,6 +275,7 @@ describe('AppShell modal boundaries and responsive navigation', () => {
       target.querySelector<HTMLAnchorElement>('[aria-label="Open all tasks"]')?.click();
       expect(onNavigate).toHaveBeenCalledWith('tasks');
     } finally {
+      localStorage.removeItem('locus:todo-width');
       await unmount(component);
     }
   });
@@ -287,7 +301,6 @@ describe('AppShell modal boundaries and responsive navigation', () => {
         children,
         current: 'notes',
         onDismissNotice: vi.fn(),
-        onLogout: vi.fn(),
         onNavigate: vi.fn(),
         session,
         todoRailOpen: false,
@@ -302,6 +315,7 @@ describe('AppShell modal boundaries and responsive navigation', () => {
       expect(stage.classList.contains('has-todo-rail')).toBe(true);
       expect(stage.classList.contains('todo-rail-open')).toBe(false);
       expect(inertState(todoRail)).toBe(true);
+      expect(target.querySelector('[role="slider"]')).toBeNull();
       expect(todoRail.getAttribute('aria-hidden')).toBe('true');
     } finally {
       await unmount(component);

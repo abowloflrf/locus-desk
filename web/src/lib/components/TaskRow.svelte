@@ -173,7 +173,7 @@
 >
   <div class="task-check">
     <Checkbox
-      class="size-5"
+      class="size-4 max-md:size-5"
       aria-label={task.status === 'DONE'
         ? $t('Restore {title}', { title: task.title })
         : $t('Complete {title}', { title: task.title })}
@@ -212,100 +212,104 @@
       >
     {/if}
   </div>
-  {#if task.priority === 1 && task.status === 'TODO'}
-    <span
-      class="task-priority"
-      role="img"
-      aria-label={$t('High priority')}
-      title={$t('High priority')}><Flag /></span
+  <Popover.Root bind:open={() => detailsOpen, changeDetailsOpen}>
+    <Popover.Trigger>
+      {#snippet child({ props })}
+        <Button
+          {...props}
+          bind:ref={detailsButton}
+          aria-label={$t('Details for {title}', { title: task.title })}
+          title={task.description ? $t('View task details') : $t('Add details')}
+          disabled={busy}
+          variant="ghost"
+          size="icon-sm"
+          class={task.description
+            ? 'task-details-trigger'
+            : 'task-details-trigger list-action-group'}><FileText /></Button
+        >
+      {/snippet}
+    </Popover.Trigger>
+    <Popover.Content
+      align="end"
+      class="w-[min(352px,calc(100vw-2rem))]"
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        detailsButton?.focus();
+      }}
     >
-  {/if}
-  <div class="task-metadata">
-    <Popover.Root bind:open={() => detailsOpen, changeDetailsOpen}>
-      <Popover.Trigger>
-        {#snippet child({ props })}
-          <Button
-            {...props}
-            bind:ref={detailsButton}
-            aria-label={$t('Details for {title}', { title: task.title })}
-            title={task.description ? $t('View task details') : $t('Add details')}
-            disabled={busy}
-            variant="ghost"
-            size="icon-sm"
-            class={task.description
-              ? 'task-details-trigger'
-              : 'task-details-trigger list-action-group'}><FileText /></Button
-          >
-        {/snippet}
-      </Popover.Trigger>
-      <Popover.Content
-        align="end"
-        class="w-[min(352px,calc(100vw-2rem))]"
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          detailsButton?.focus();
-        }}
-      >
-        <form onsubmit={saveDetails}>
-          <Field.FieldGroup class="gap-4">
-            <Field.Field data-invalid={Boolean(detailsError)}>
-              <Field.Label for={`task-details-${task.uid}`}>{$t('Details')}</Field.Label>
-              <Textarea
-                id={`task-details-${task.uid}`}
-                bind:value={description}
-                disabled={busy || detailsSaving}
-                rows={4}
-                aria-invalid={Boolean(detailsError)}
-                aria-describedby={detailsError ? `task-details-error-${task.uid}` : undefined}
-                class="max-h-[40dvh]"
-                onkeydown={(event) => {
-                  if (
-                    !event.isComposing &&
-                    (event.ctrlKey || event.metaKey) &&
-                    event.key === 'Enter'
-                  ) {
-                    event.preventDefault();
-                    void saveDetails();
-                  }
-                }}
-                placeholder={$t('Add a note…')}
-              />
-              {#if detailsError}<Field.Error id={`task-details-error-${task.uid}`}
-                  >{detailsError}</Field.Error
-                >{/if}
-            </Field.Field>
-            <div class="details-actions">
+      <form onsubmit={saveDetails}>
+        <Field.FieldGroup class="gap-4">
+          <Field.Field data-invalid={Boolean(detailsError)}>
+            <Field.Label for={`task-details-${task.uid}`}>{$t('Details')}</Field.Label>
+            <Textarea
+              id={`task-details-${task.uid}`}
+              bind:value={description}
+              disabled={busy || detailsSaving}
+              rows={4}
+              aria-invalid={Boolean(detailsError)}
+              aria-describedby={detailsError ? `task-details-error-${task.uid}` : undefined}
+              class="max-h-[40dvh]"
+              onkeydown={(event) => {
+                if (
+                  !event.isComposing &&
+                  (event.ctrlKey || event.metaKey) &&
+                  event.key === 'Enter'
+                ) {
+                  event.preventDefault();
+                  void saveDetails();
+                }
+              }}
+              placeholder={$t('Add a note…')}
+            />
+            {#if detailsError}<Field.Error id={`task-details-error-${task.uid}`}
+                >{detailsError}</Field.Error
+              >{/if}
+          </Field.Field>
+          <div class="details-actions">
+            <Button
+              aria-label={$t('Delete {title}', { title: task.title })}
+              title={$t('Delete task')}
+              disabled={busy}
+              variant="ghost"
+              size="icon-sm"
+              onclick={() => onDelete(task)}><Trash2 /></Button
+            >
+            <div class="flex gap-2">
               <Button
-                aria-label={$t('Delete {title}', { title: task.title })}
-                title={$t('Delete task')}
+                variant="secondary"
                 disabled={busy}
-                variant="ghost"
-                size="icon-sm"
-                onclick={() => onDelete(task)}><Trash2 /></Button
+                onclick={() => {
+                  description = task.description;
+                  descriptionBase = description;
+                  detailsOpen = false;
+                }}>{$t('Cancel')}</Button
               >
-              <div class="flex gap-2">
-                <Button
-                  variant="secondary"
-                  disabled={busy}
-                  onclick={() => {
-                    description = task.description;
-                    descriptionBase = description;
-                    detailsOpen = false;
-                  }}>{$t('Cancel')}</Button
-                >
-                <Button type="submit" disabled={busy || detailsSaving}
-                  >{#if detailsSaving}<Spinner data-icon="inline-start" />{/if}{$t('Save')}</Button
-                >
-              </div>
+              <Button type="submit" disabled={busy || detailsSaving}
+                >{#if detailsSaving}<Spinner data-icon="inline-start" />{/if}{$t('Save')}</Button
+              >
             </div>
-          </Field.FieldGroup>
-        </form>
-      </Popover.Content>
-    </Popover.Root>
-    {#if dateLabel && task.status === 'TODO'}<span
-        class="task-date"
+          </div>
+        </Field.FieldGroup>
+      </form>
+    </Popover.Content>
+  </Popover.Root>
+  <div class="task-metadata">
+    {#if task.priority === 1 && task.status === 'TODO'}
+      <span
+        class="task-priority"
+        role="img"
+        aria-label={$t('High priority')}
+        title={$t('High priority')}><Flag /></span
+      >
+    {/if}
+    {#if dateLabel && task.status === 'TODO'}<time
+        class={[
+          'task-date',
+          { overdue: task.dueDate && task.dueDate < today, today: task.dueDate === today },
+        ]}
+        datetime={task.dueDate ?? undefined}
         title={task.dueTime ? `${task.dueDate} · ${task.dueTime}` : (task.dueDate ?? undefined)}
-        >{dateLabel}</span
+        >{dateLabel}</time
       >{/if}
   </div>
   <div class="task-options list-action-group">
@@ -323,13 +327,14 @@
 
 <style>
   .task-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) auto auto auto;
     align-items: center;
-    gap: 8px;
+    gap: 0 8px;
     min-width: 0;
-    min-height: 36px;
-    padding: 4px 8px;
-    border-radius: var(--radius-md);
+    min-height: 46px;
+    padding: 6px;
+    border-bottom: 1px solid var(--border);
     transition: background-color 150ms ease;
   }
   .task-row:hover,
@@ -339,12 +344,13 @@
   }
   .task-check {
     display: grid;
-    flex: 0 0 20px;
+    grid-column: 1;
+    grid-row: 1;
     min-height: 24px;
     place-items: center;
   }
   .task-copy {
-    flex: 1;
+    grid-column: 2;
     min-width: 0;
   }
   .task-title-button {
@@ -355,7 +361,7 @@
     border: 0;
     background: transparent;
     color: inherit;
-    font-size: 13px;
+    font-size: 14px;
     line-height: 20px;
     text-align: left;
     overflow-wrap: anywhere;
@@ -375,7 +381,8 @@
   .task-metadata {
     display: flex;
     align-items: center;
-    gap: 12px;
+    grid-column: 3;
+    gap: 6px;
     color: var(--muted-foreground);
   }
   .task-date {
@@ -384,7 +391,7 @@
     white-space: nowrap;
   }
   .task-options {
-    flex: none;
+    grid-column: 5;
     color: var(--muted-foreground);
   }
   .task-done {
@@ -402,68 +409,68 @@
     justify-content: space-between;
     gap: 12px;
   }
+  .task-row :global(.task-details-trigger) {
+    grid-column: 4;
+    grid-row: 1;
+    color: var(--muted-foreground);
+  }
+  .overdue {
+    color: var(--destructive);
+  }
+  .today {
+    color: var(--primary);
+    font-weight: 550;
+  }
   .task-row-todo {
-    gap: 4px;
-    min-height: 32px;
-    padding: 2px 4px;
-    flex-wrap: wrap;
+    min-height: 40px;
   }
-  .task-row-todo .task-title-button {
-    font-size: 13px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .task-row-todo .task-metadata {
-    gap: 4px;
-  }
-  .task-row-todo .task-date {
-    max-width: 84px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: 11px;
-  }
-  @media (max-width: 767px) {
+  @container tasks (max-width: 520px) {
     .task-row {
-      display: grid;
-      grid-template-columns: 28px minmax(0, 1fr) auto 28px 28px;
+      grid-template-columns: 24px minmax(0, 1fr) auto auto;
       gap: 0 4px;
-      min-height: 36px;
-      padding: 2px 4px;
-    }
-    .task-check {
-      grid-column: 1;
-      grid-row: 1;
-      min-height: 28px;
+      padding: 7px 2px;
     }
     .task-copy {
-      grid-column: 2;
       grid-row: 1;
     }
     .task-title-button {
-      min-height: 28px;
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
       font-size: 13px;
     }
-    .task-priority {
-      grid-column: 3;
-      grid-row: 1;
-    }
-    .task-options {
-      grid-column: 5;
-      grid-row: 1;
-    }
     .task-metadata {
-      display: contents;
+      grid-column: 2;
+      grid-row: 2;
+      flex-wrap: wrap;
+      line-height: 18px;
+    }
+    .task-priority :global(svg) {
+      width: 12px;
+      height: 12px;
     }
     .task-row :global(.task-details-trigger) {
+      grid-column: 3;
+    }
+    .task-options {
       grid-column: 4;
       grid-row: 1;
     }
-    .task-date {
-      grid-column: 2;
-      grid-row: 2;
-      padding-bottom: 4px;
-      line-height: 16px;
+  }
+  @media (max-width: 767px) {
+    .task-row {
+      min-height: 52px;
+    }
+    .task-title-button {
+      min-height: 36px;
+      font-size: 15px;
+    }
+    .task-options :global(button),
+    .task-row :global(.task-details-trigger) {
+      width: 36px;
+      height: 36px;
     }
   }
 </style>

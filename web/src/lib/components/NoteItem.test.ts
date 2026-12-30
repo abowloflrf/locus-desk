@@ -53,7 +53,7 @@ it('opens overflowing memos in a dialog and keeps the timeline collapsed', async
   expect(target.querySelector('.pin-label')).toBeNull();
   expect(target.querySelector('.note-preview img')?.getAttribute('alt')).toBe('A photo');
   const button = target.querySelector<HTMLButtonElement>('.memo-expand')!;
-  expect(button.textContent).toContain('More');
+  expect(button.textContent).toContain('Read full memo');
   expect(button.getAttribute('aria-haspopup')).toBe('dialog');
   expect(target.querySelector('.note-preview.collapsed')).not.toBeNull();
   const copy = target.querySelector<HTMLButtonElement>('button[command="--copy"]')!;

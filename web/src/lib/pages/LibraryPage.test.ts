@@ -1,3 +1,5 @@
+import { installDialogPolyfill, uninstallDialogPolyfill, waitForDialog } from '../../test/dialog';
+import { deferred } from '../../test/deferred';
 import { mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -85,37 +87,111 @@ afterEach(() => {
 });
 
 describe('LibraryPage', () => {
+  it('edits title and tags together and keeps the draft after a failed save', async () => {
+    const original = item('alpha', 'Alpha', { tags: ['old'] });
+    vi.mocked(listLibraryItems).mockResolvedValue(
+      page([original, item('beta', 'Beta', { tags: ['systems'] })]),
+    );
+    vi.mocked(updateLibraryItem).mockRejectedValueOnce(new Error('Save failed.'));
+    const { component, target } = mountPage();
+    try {
+      (await openLibraryAction(target, 'Alpha', 'Edit Alpha')).click();
+      const title = await vi.waitFor(() => {
+        const field = document.querySelector<HTMLTextAreaElement>('#library-edit-title');
+        expect(field?.value).toBe('Alpha');
+        return field!;
+      });
+      const form = title.form!;
+      expect(form.querySelector<HTMLInputElement>('input[readonly]')?.value).toBe(
+        original.originalUrl,
+      );
+      title.value = '  Renamed  ';
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+      form.querySelector<HTMLButtonElement>('[aria-label="Remove tag old"]')!.click();
+      form.querySelector<HTMLButtonElement>('.suggested-tag')!.click();
+      const draft = form.querySelector<HTMLInputElement>('[name="tag"]')!;
+      draft.value = '#Research';
+      draft.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
+      form.requestSubmit();
+      await vi.waitFor(() => expect(form.textContent).toContain('Save failed.'));
+      expect(target.querySelector('.item-title')?.textContent).toBe('Alpha');
+      expect(title.value.trim()).toBe('Renamed');
+      form.requestSubmit();
+      await vi.waitFor(() =>
+        expect(target.querySelector('.item-title')?.textContent).toBe('Renamed'),
+      );
+      expect(updateLibraryItem).toHaveBeenLastCalledWith('alpha', {
+        title: 'Renamed',
+        tags: ['systems', 'research'],
+      });
+      expect(document.querySelector('#library-edit-title')).toBeNull();
+    } finally {
+      await unmount(component);
+    }
+  });
+
+  it('clears the last tag from the reader without resubmitting the title or leaving the article', async () => {
+    const original = item('alpha', 'Alpha', { tags: ['old'] });
+    vi.mocked(getLibraryItem).mockResolvedValue(original);
+    vi.mocked(updateLibraryItem).mockResolvedValue({ ...original, tags: [] });
+    const target = document.createElement('div');
+    document.body.append(target);
+    const component = mount(LibraryPage, { props: { articleUid: 'alpha', session }, target });
+    try {
+      await vi.waitFor(() =>
+        expect(target.querySelector('#library-reader-title')?.textContent).toBe('Alpha'),
+      );
+      target.querySelector<HTMLButtonElement>('[aria-label="More article actions"]')!.click();
+      const edit = await vi.waitFor(() => {
+        const entry = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+          (el) => el.textContent?.trim() === 'Edit article',
+        );
+        expect(entry).toBeDefined();
+        return entry!;
+      });
+      edit.click();
+      const remove = await vi.waitFor(() => {
+        const button = document.querySelector<HTMLButtonElement>('[aria-label="Remove tag old"]');
+        expect(button).not.toBeNull();
+        return button!;
+      });
+      const form = remove.form!;
+      remove.click();
+      await tick();
+      form.requestSubmit();
+      await vi.waitFor(() => expect(updateLibraryItem).toHaveBeenCalledWith('alpha', { tags: [] }));
+      expect(target.querySelector('#library-reader-title')?.textContent).toBe('Alpha');
+    } finally {
+      await unmount(component);
+    }
+  });
+
   it('combines quick views with tag and archive filters and resets them', async () => {
     const { component, target } = mountPage();
     try {
       await vi.waitFor(() => expect(listLibraryItems).toHaveBeenCalledOnce());
-      const viewButton = (name: string) =>
-        [...target.querySelectorAll<HTMLButtonElement>('[aria-label="Library view"] button')].find(
-          (button) => button.textContent?.trim() === name,
-        )!;
-      viewButton('Unread').click();
+      await chooseFilter(target, 'Unread');
       await vi.waitFor(() =>
         expect(listLibraryItems).toHaveBeenLastCalledWith(
           expect.objectContaining({ read: false, starred: undefined, page: 1 }),
           expect.any(AbortSignal),
         ),
       );
-      viewButton('Starred').click();
+      await chooseFilter(target, 'Starred');
       await vi.waitFor(() =>
         expect(listLibraryItems).toHaveBeenLastCalledWith(
           expect.objectContaining({ starred: true, read: undefined }),
           expect.any(AbortSignal),
         ),
       );
-      target.querySelector<HTMLButtonElement>('[aria-label="Filter Library"]')!.click();
+      await chooseFilter(target, 'Archived');
+      await chooseFilter(target, 'Tag');
       const tagInput = await vi.waitFor(() => {
         const input = document.querySelector<HTMLInputElement>('#library-tag-filter');
         expect(input).not.toBeNull();
         return input!;
       });
-      [...document.querySelectorAll<HTMLButtonElement>('[data-slot="toggle-group-item"]')]
-        .find((button) => button.textContent?.trim() === 'Archived')!
-        .click();
       tagInput.value = '#Research';
       tagInput.dispatchEvent(new Event('input', { bubbles: true }));
       await tick();
@@ -126,15 +202,8 @@ describe('LibraryPage', () => {
           expect.any(AbortSignal),
         ),
       );
-      expect(target.querySelector('.active-filter-label')?.textContent).toContain('#research');
-      const reset = await vi.waitFor(() => {
-        const button = [...target.querySelectorAll<HTMLButtonElement>('button')].find(
-          (button) => button.textContent?.trim() === 'Reset filters',
-        );
-        expect(button).toBeDefined();
-        return button!;
-      });
-      reset.click();
+      expect(target.querySelector('[aria-label^="Filters:"]')?.textContent).toContain('#research');
+      await chooseFilter(target, 'Reset filters');
       await vi.waitFor(() =>
         expect(listLibraryItems).toHaveBeenLastCalledWith(
           expect.objectContaining({
@@ -166,9 +235,7 @@ describe('LibraryPage', () => {
     const { component, target } = mountPage();
     try {
       await vi.waitFor(() => expect(target.textContent).toContain('Alpha'));
-      [...target.querySelectorAll<HTMLButtonElement>('[aria-label="Library view"] button')]
-        .find((button) => button.textContent?.trim() === 'Starred')!
-        .click();
+      await chooseFilter(target, 'Starred');
       await vi.waitFor(() => expect(listLibraryItems).toHaveBeenCalledTimes(2));
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const unstar = await vi.waitFor(() => {
@@ -237,14 +304,61 @@ describe('LibraryPage', () => {
     }
   });
 
+  it('saves a tagged link from the desktop list and opens its preview', async () => {
+    const existing = item('alpha', 'Alpha', { tags: ['systems'] });
+    const created = item('beta', 'Beta', { processingStatus: 'PENDING', tags: ['systems'] });
+    vi.mocked(listLibraryItems)
+      .mockResolvedValueOnce(page([existing]))
+      .mockResolvedValue(page([created, existing]));
+    vi.mocked(createLibraryItem).mockResolvedValue(created);
+    const { component, target } = mountPage();
+
+    try {
+      await vi.waitFor(() => expect(target.textContent).toContain('Alpha'));
+
+      const inlineUrl = target.querySelector<HTMLInputElement>('#library-inline-url')!;
+      inlineUrl.value = 'https://example.com/beta';
+      inlineUrl.dispatchEvent(new Event('input', { bubbles: true }));
+
+      target
+        .querySelector<HTMLButtonElement>('[aria-controls="library-inline-tags-panel"]')!
+        .click();
+      await tick();
+
+      const suggestedTag = [...target.querySelectorAll<HTMLButtonElement>('button')].find(
+        (button) => button.textContent?.trim() === '#systems',
+      )!;
+      suggestedTag.click();
+      await tick();
+
+      const saveLink = [
+        ...target.querySelectorAll<HTMLButtonElement>('button[type="submit"]'),
+      ].find((button) => button.textContent?.trim() === 'Save link')!;
+      saveLink.click();
+
+      await vi.waitFor(() =>
+        expect(createLibraryItem).toHaveBeenCalledWith({
+          tags: ['systems'],
+          url: 'https://example.com/beta',
+        }),
+      );
+      await vi.waitFor(() =>
+        expect(target.querySelector('.library-reader.preview')).not.toBeNull(),
+      );
+    } finally {
+      await unmount(component);
+    }
+  });
+
   it('invalidates stale searches and clears the old view while changing status', async () => {
     const stale = deferred<ListLibraryItemsResponse>();
     const fresh = item('fresh', 'Fresh result');
+    const archiveRequest = deferred<ListLibraryItemsResponse>();
     const archived = item('archived', 'Archived result', { status: 'ARCHIVED' });
     vi.mocked(listLibraryItems)
       .mockReturnValueOnce(stale.promise)
       .mockResolvedValueOnce(page([fresh]))
-      .mockResolvedValueOnce(page([archived]));
+      .mockReturnValueOnce(archiveRequest.promise);
     const { component, target } = mountPage();
 
     try {
@@ -261,23 +375,11 @@ describe('LibraryPage', () => {
       await Promise.resolve();
       expect(target.textContent).not.toContain('Stale result');
 
-      target.querySelector<HTMLButtonElement>('[aria-label="Filter Library"]')!.click();
-      const archivedOption = await vi.waitFor(() => {
-        const option = [
-          ...document.body.querySelectorAll<HTMLElement>('[data-slot="toggle-group-item"]'),
-        ].find((entry) => entry.textContent?.trim() === 'Archived');
-        expect(option).not.toBeUndefined();
-        return option!;
-      });
-      archivedOption.click();
-      await tick();
-      document
-        .querySelector<HTMLFormElement>('#library-tag-filter')!
-        .closest('form')!
-        .requestSubmit();
+      await chooseFilter(target, 'Archived');
       await tick();
       expect(target.textContent).not.toContain('Fresh result');
       expect(target.querySelector('.library-results')?.getAttribute('aria-busy')).toBe('true');
+      archiveRequest.resolve(page([archived]));
       await vi.waitFor(() => expect(target.textContent).toContain('Archived result'));
       expect(vi.mocked(listLibraryItems).mock.calls[2]?.[0]).toEqual(
         expect.objectContaining({ q: 'fresh', status: 'ARCHIVED' }),
@@ -357,7 +459,7 @@ describe('LibraryPage', () => {
       );
 
       listOnly = true;
-      mediaChange?.({ matches: true, media: '(max-width: 1199px)' } as MediaQueryListEvent);
+      mediaChange?.({ matches: true, media: '(max-width: 1023px)' } as MediaQueryListEvent);
 
       await vi.waitFor(() => expect(target.querySelector('.library-reader.preview')).toBeNull());
       await vi.waitFor(() => expect(document.activeElement).toBe(select));
@@ -380,7 +482,7 @@ describe('LibraryPage', () => {
         (query: string) =>
           ({
             addEventListener: vi.fn(),
-            matches: query === '(max-width: 1199px)' || query === '(max-width: 767px)',
+            matches: query === '(max-width: 1023px)' || query === '(max-width: 767px)',
             media: query,
             removeEventListener: vi.fn(),
           }) as unknown as MediaQueryList,
@@ -524,6 +626,21 @@ describe('LibraryPage', () => {
     } finally {
       await unmount(component);
     }
+  });
+
+  it('cancels a pending search result lookup when leaving Library', async () => {
+    const lookup = deferred<LibraryItem>();
+    vi.mocked(getLibraryItem).mockReturnValueOnce(lookup.promise);
+    const target = document.createElement('div');
+    document.body.append(target);
+    const component = mount(LibraryPage, { target, props: { session, focusItemUid: 'missing' } });
+    await flushUpdates();
+    await unmount(component);
+    expect(getLibraryItem).toHaveBeenCalledOnce();
+    expect(vi.mocked(getLibraryItem).mock.calls[0][1]?.aborted).toBe(true);
+    lookup.resolve(item('missing', 'Late result'));
+    await flushUpdates();
+    expect(getLibraryItem).toHaveBeenCalledOnce();
   });
 
   it('aborts an in-flight pending poll and clears its timer when details close', async () => {
@@ -923,6 +1040,21 @@ describe('LibraryPage', () => {
   });
 });
 
+async function chooseFilter(target: HTMLElement, label: string) {
+  target
+    .querySelector<HTMLButtonElement>('[aria-label="Filter Library"], [aria-label^="Filters:"]')!
+    .click();
+  const option = await vi.waitFor(() => {
+    const button = [
+      ...document.querySelectorAll<HTMLButtonElement>('[data-slot="popover-content"] button'),
+    ].find((entry) => entry.textContent?.trim() === label);
+    expect(button).toBeDefined();
+    return button!;
+  });
+  option.click();
+  await tick();
+}
+
 function mountPage(onImmersiveChange?: (open: boolean) => void): {
   component: ReturnType<typeof mount>;
   target: HTMLDivElement;
@@ -951,12 +1083,6 @@ async function openLibraryAction(
     expect(action).not.toBeNull();
     return action!;
   });
-}
-
-async function waitForDialog(open: boolean): Promise<void> {
-  await vi.waitFor(() =>
-    expect(Boolean(document.body.querySelector('[data-slot="alert-dialog-content"]'))).toBe(open),
-  );
 }
 
 function page(items: LibraryItem[]): ListLibraryItemsResponse {
@@ -991,44 +1117,8 @@ function item(uid: string, title: string, overrides: Partial<LibraryItem> = {}):
   };
 }
 
-function deferred<T>(): {
-  promise: Promise<T>;
-  reject: (cause: unknown) => void;
-  resolve: (value: T) => void;
-} {
-  let resolve!: (value: T) => void;
-  let reject!: (cause: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, reject, resolve };
-}
-
 async function flushUpdates(): Promise<void> {
   await Promise.resolve();
   await tick();
   await Promise.resolve();
-}
-
-function installDialogPolyfill(): void {
-  Object.defineProperties(HTMLDialogElement.prototype, {
-    close: {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = false;
-      },
-    },
-    showModal: {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = true;
-      },
-    },
-  });
-}
-
-function uninstallDialogPolyfill(): void {
-  delete (HTMLDialogElement.prototype as Partial<HTMLDialogElement>).close;
-  delete (HTMLDialogElement.prototype as Partial<HTMLDialogElement>).showModal;
 }

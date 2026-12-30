@@ -6,7 +6,11 @@ export interface ListFocusSnapshot {
 }
 
 export function captureListScroll(root: HTMLElement | undefined): (() => void) | undefined {
-  const scroller = root?.closest<HTMLElement>('.workspace-column');
+  const innerScroller = root?.querySelector<HTMLElement>('.library-primary');
+  const scroller =
+    innerScroller && innerScroller.scrollTop > 0
+      ? innerScroller
+      : root?.closest<HTMLElement>('.workspace-column');
   if (!scroller?.scrollTop) return;
   const viewport = scroller.getBoundingClientRect();
   const row = focusRows(root).find((item) => item.getBoundingClientRect().bottom > viewport.top);

@@ -64,10 +64,10 @@
   }
 </script>
 
-<form class="task-create" onsubmit={submit}>
+<form class={['task-create', { compact: mode === 'todo' }]} onsubmit={submit}>
   <Field.Field class="gap-2" data-invalid={Boolean(error)}>
     <Field.Label class="sr-only" for={`new-task-${mode}`}>{$t('Task title')}</Field.Label>
-    <InputGroup.Root class="bg-card" variant="task">
+    <InputGroup.Root class="min-h-10 bg-card max-md:min-h-11" variant="task">
       <InputGroup.Addon><Plus /></InputGroup.Addon>
       <InputGroup.Input
         bind:ref={titleInput}
@@ -122,7 +122,10 @@
 
 <style>
   .task-create {
-    margin-bottom: 12px;
+    margin-bottom: 16px;
+  }
+  .task-create.compact {
+    margin-bottom: 8px;
   }
   .creation-metadata {
     display: flex;

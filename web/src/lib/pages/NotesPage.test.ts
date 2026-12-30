@@ -1,8 +1,10 @@
+import { installDialogPolyfill, uninstallDialogPolyfill, waitForDialog } from '../../test/dialog';
 import { mount, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createNote, deleteNote, listNotes, listTags, updateNote } from '../api/notes';
 import type { ListNotesResponse, Note, SessionInfo } from '../api/types';
+import ArchivePage from './ArchivePage.svelte';
 import NotesPage from './NotesPage.svelte';
 
 vi.mock('../api/notes', () => ({
@@ -130,6 +132,38 @@ describe('NotesPage request ordering', () => {
         ),
       );
       expect(buttons()[0].dataset.state).toBe('on');
+    } finally {
+      await unmount(component);
+    }
+  });
+
+  it('keeps a mobile tag selection visible when returning to the collapsed desktop filter', async () => {
+    const media = Object.assign(new EventTarget(), { matches: true });
+    vi.stubGlobal('matchMedia', () => media);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const tags = ['ai', 'dev', 'llm', 'visa', 'linux', 'ios', 'rust', 'work'];
+    vi.mocked(listTags).mockResolvedValue({ items: tags });
+    vi.mocked(listNotes).mockResolvedValue(page([]));
+    const target = document.createElement('div');
+    document.body.append(target);
+    const component = mount(NotesPage, { props: { session }, target });
+
+    try {
+      const buttons = () => target.querySelectorAll<HTMLButtonElement>('.tag-filter button');
+      await vi.waitFor(() => expect(buttons()).toHaveLength(tags.length + 1));
+      expect(target.querySelector('.tag-expand-toggle')).toBeNull();
+      buttons()[tags.length].click();
+      await tick();
+      media.dispatchEvent(Object.assign(new Event('change'), { matches: false }));
+      await tick();
+      expect(target.querySelector('.tag-expand-toggle')?.textContent).toContain('+1');
+      expect(target.querySelector('.tag-filter [data-state="on"]')?.textContent).toContain('#work');
     } finally {
       await unmount(component);
     }
@@ -291,6 +325,31 @@ describe('NotesPage request ordering', () => {
   });
 });
 
+it('keeps the archive search active when a restore fails', async () => {
+  const archived = { ...note('Archived memo'), status: 'ARCHIVED' as const };
+  vi.mocked(listNotes).mockResolvedValue(page([archived]));
+  vi.mocked(updateNote).mockRejectedValueOnce(new Error('Restore failed'));
+  const target = document.createElement('div');
+  document.body.append(target);
+  const component = mount(ArchivePage, {
+    props: { session, listView: { query: 'memo', tag: '', pages: 1, scrollTop: 0 } },
+    target,
+  });
+  try {
+    const restore = await openNoteAction(target, archived.uid, 'Restore memo');
+    restore.click();
+    await vi.waitFor(() => expect(target.textContent).toContain('Restore failed'));
+    expect(updateNote).toHaveBeenCalledWith(archived.uid, { status: 'ACTIVE' });
+    expect(vi.mocked(listNotes).mock.calls.at(-1)?.[0]).toMatchObject({
+      q: 'memo',
+      status: 'ARCHIVED',
+    });
+    expect(target.textContent).toContain(archived.content);
+  } finally {
+    await unmount(component);
+  }
+});
+
 async function openNoteAction(
   target: HTMLElement,
   uid: string,
@@ -309,32 +368,4 @@ async function openNoteAction(
     expect(action).not.toBeNull();
     return action!;
   });
-}
-
-async function waitForDialog(open: boolean): Promise<void> {
-  await vi.waitFor(() =>
-    expect(Boolean(document.body.querySelector('[data-slot="alert-dialog-content"]'))).toBe(open),
-  );
-}
-
-function installDialogPolyfill(): void {
-  Object.defineProperties(HTMLDialogElement.prototype, {
-    close: {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = false;
-      },
-    },
-    showModal: {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = true;
-      },
-    },
-  });
-}
-
-function uninstallDialogPolyfill(): void {
-  delete (HTMLDialogElement.prototype as Partial<HTMLDialogElement>).close;
-  delete (HTMLDialogElement.prototype as Partial<HTMLDialogElement>).showModal;
 }

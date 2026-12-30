@@ -119,6 +119,7 @@
   async function handleCopy(item: ApiToken) {
     failure = null;
     const ok = await copyTextToClipboard(item.token);
+    if (controller.signal.aborted) return;
     if (!ok) {
       failure = { cause: null, fallback: 'Copy failed' };
       return;
@@ -228,10 +229,10 @@
         </Empty.Header>
       </Empty.Root>
     {:else}
-      <ul class="flex flex-col gap-3" aria-label={$t('API tokens')}>
+      <ul class="token-list" aria-label={$t('API tokens')}>
         {#each tokens as item (item.uid)}
-          <li class="flex flex-col gap-2 rounded-lg border bg-card p-3">
-            <div class="flex items-center justify-between gap-2">
+          <li class="token-row">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="truncate text-sm font-medium text-foreground">{item.name}</span>
               <span class="shrink-0 text-xs text-muted-foreground">
                 {$t('Created {date}', { date: formatCreatedAt(item.createdAt) })}
@@ -304,3 +305,15 @@
     revokeFailure = null;
   }}
 />
+
+<style>
+  .token-row {
+    display: grid;
+    gap: 10px;
+    padding-block: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .token-row > div {
+    min-width: 0;
+  }
+</style>

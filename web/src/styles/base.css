@@ -1,3 +1,27 @@
+@property --tab-fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --tab-fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes tab-reveal-fade-start {
+  to {
+    --tab-fade-start: var(--fade-size);
+  }
+}
+
+@keyframes tab-hide-fade-end {
+  from {
+    --tab-fade-end: var(--fade-size);
+  }
+}
+
 @layer base {
   * {
     box-sizing: border-box;

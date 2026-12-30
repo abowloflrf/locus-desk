@@ -16,12 +16,10 @@
   import Settings from '@lucide/svelte/icons/settings';
   import Sun from '@lucide/svelte/icons/sun';
   import X from '@lucide/svelte/icons/x';
-  import { untrack, type Component } from 'svelte';
+  import type { Component } from 'svelte';
 
-  import { listLibraryItems } from '../api/library';
-  import { listNotes } from '../api/notes';
-  import { listTasks } from '../api/tasks';
-  import type { LibraryItem, Note, Task } from '../api/types';
+  import type { LibraryItem, Note } from '../api/types';
+  import { createPaletteSearch } from '../palette-search.svelte';
   import { createMemoSnippet } from '../memo-search';
   import { isPlainLinkClick, pathForMemo, pathForRoute, type ProtectedRoute } from '../routes';
   import { formatNoteTimestamp } from '../utils/date';
@@ -31,11 +29,6 @@
   import { Spinner } from './ui/spinner';
 
   const { language, t } = getLocale();
-
-  const PAGE_SIZE = 20;
-  const LIBRARY_PAGE_SIZE = 5;
-  const TASK_RESULT_LIMIT = 5;
-  const SEARCH_DELAY = 250;
 
   let {
     open = $bindable(false),
@@ -61,8 +54,6 @@
     onToggleTodoPanel?: () => void;
   } = $props();
 
-  type Phase = 'idle' | 'searching' | 'loading-more' | 'ready' | 'error';
-
   type IconComponent = Component<{ class?: string; 'aria-hidden'?: 'true' | boolean }>;
 
   interface CommandEntry {
@@ -76,22 +67,9 @@
   }
 
   let query = $state('');
-  let resultQuery = $state('');
-  let notes = $state<Note[]>([]);
-  let tasks = $state<Task[]>([]);
-  let libraryItems = $state<LibraryItem[]>([]);
-  let total = $state(0);
-  let page = $state(0);
-  let phase = $state<Phase>('idle');
-  let error = $state<string | null>(null);
-  let appendError = $state<string | null>(null);
   let input = $state<HTMLInputElement | null>(null);
   let resultsElement = $state<HTMLElement | null>(null);
   let sentinel = $state<HTMLElement | null>(null);
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let controller: AbortController | null = null;
-  let requestId = 0;
-
   const supportsObserver = typeof IntersectionObserver !== 'undefined';
   const trimmed = $derived(query.trim());
   const normalizedQuery = $derived(trimmed.toLowerCase());
@@ -190,41 +168,34 @@
   );
   const matchedCommands = $derived([...matchedActions, ...matchedNav]);
 
-  const memoResults = $derived(
-    notes.map((note) => ({ note, segments: createMemoSnippet(note.content, resultQuery) })),
+  const palette = createPaletteSearch(
+    () => open,
+    () => query,
+    () => matchedCommands.length > 0,
   );
-  const hasMore = $derived(notes.length > 0 && notes.length < total);
+  const { results, schedule, search, loadMore } = palette;
+  const memoResults = $derived(
+    results.notes.map((note) => ({
+      note,
+      segments: createMemoSnippet(note.content, results.resultQuery),
+    })),
+  );
+  const hasMore = $derived(palette.hasMore);
   const hasAnyResults = $derived(
-    matchedCommands.length > 0 || tasks.length > 0 || libraryItems.length > 0 || notes.length > 0,
+    matchedCommands.length > 0 ||
+      results.tasks.length > 0 ||
+      results.libraryItems.length > 0 ||
+      results.notes.length > 0,
   );
   const canActivateFirst = $derived(
     !trimmed
       ? matchedCommands.length > 0
-      : phase === 'ready' && trimmed === resultQuery && hasAnyResults,
+      : results.phase === 'ready' && trimmed === results.resultQuery && hasAnyResults,
   );
 
   $effect(() => {
-    if (open) {
-      // Re-run the retained query so an interrupted search cannot leave a stale spinner behind.
-      untrack(() => {
-        if (trimmed) schedule();
-      });
-      return;
-    }
-    untrack(() => {
-      if (timer) clearTimeout(timer);
-      timer = null;
-      cancelPending();
-      if (phase === 'searching' || phase === 'loading-more') {
-        phase = hasAnyResults ? 'ready' : 'idle';
-        appendError = null;
-      }
-    });
-  });
-
-  $effect(() => {
     const target = sentinel;
-    if (!target || !supportsObserver) return;
+    if (!open || !target || !supportsObserver) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) loadMore();
@@ -234,144 +205,6 @@
     observer.observe(target);
     return () => observer.disconnect();
   });
-
-  function isAbortError(cause: unknown): boolean {
-    return (
-      (cause instanceof DOMException && cause.name === 'AbortError') ||
-      (cause instanceof Error && cause.name === 'AbortError')
-    );
-  }
-
-  function cancelPending(): void {
-    requestId += 1;
-    controller?.abort();
-    controller = null;
-  }
-
-  function resetResults(): void {
-    notes = [];
-    tasks = [];
-    libraryItems = [];
-    total = 0;
-    page = 0;
-    resultQuery = '';
-    phase = 'idle';
-    error = null;
-    appendError = null;
-  }
-
-  function loadMore(): void {
-    if (phase !== 'ready' || appendError || !hasMore || trimmed !== resultQuery) return;
-    void search(page + 1);
-  }
-
-  function schedule(): void {
-    if (timer) clearTimeout(timer);
-    timer = null;
-    if (!trimmed) {
-      cancelPending();
-      resetResults();
-      return;
-    }
-    timer = setTimeout(() => {
-      timer = null;
-      void search(1);
-    }, SEARCH_DELAY);
-  }
-
-  function filterTasks(items: Task[], needle: string): Task[] {
-    return items
-      .filter((task) => {
-        const title = task.title.toLowerCase();
-        const description = task.description.toLowerCase();
-        return title.includes(needle) || description.includes(needle);
-      })
-      .slice(0, TASK_RESULT_LIMIT);
-  }
-
-  async function search(nextPage: number): Promise<void> {
-    if (!trimmed) return;
-    if (timer) clearTimeout(timer);
-    timer = null;
-
-    const currentQuery = trimmed;
-    const needle = currentQuery.toLowerCase();
-    const id = ++requestId;
-    controller?.abort();
-    const active = new AbortController();
-    controller = active;
-    const append = nextPage > 1;
-    phase = append ? 'loading-more' : 'searching';
-    error = null;
-    appendError = null;
-
-    const notesPromise = listNotes(
-      { page: nextPage, pageSize: PAGE_SIZE, q: currentQuery, status: 'ACTIVE' },
-      active.signal,
-    );
-
-    const tasksPromise = append
-      ? Promise.resolve<Task[] | null>(null)
-      : listTasks({ status: 'TODO' }, active.signal)
-          .then((res) => filterTasks(res.items, needle))
-          .catch(() => []);
-
-    const libraryPromise = append
-      ? Promise.resolve<LibraryItem[] | null>(null)
-      : listLibraryItems(
-          { page: 1, pageSize: LIBRARY_PAGE_SIZE, q: currentQuery, status: 'ACTIVE' },
-          active.signal,
-        )
-          .then((res) => res.items)
-          .catch(() => []);
-
-    try {
-      const [notesResult, nextTasks, nextLibrary] = await Promise.all([
-        notesPromise,
-        tasksPromise,
-        libraryPromise,
-      ]);
-      if (id !== requestId || active.signal.aborted) return;
-
-      const visible = notes.length;
-      notes = append
-        ? [...notes, ...notesResult.items.filter((item) => !notes.some((n) => n.uid === item.uid))]
-        : notesResult.items;
-      // A page without new memos ends the list instead of retriggering the sentinel.
-      total = append && notes.length === visible ? notes.length : notesResult.total;
-      page = notesResult.page;
-      if (!append) {
-        tasks = nextTasks ?? [];
-        libraryItems = nextLibrary ?? [];
-      }
-      resultQuery = currentQuery;
-      phase = 'ready';
-    } catch (cause) {
-      if (id !== requestId || active.signal.aborted || isAbortError(cause)) {
-        return;
-      }
-      if (append) {
-        appendError = $t.error(cause, 'Unable to search memos.');
-        phase = 'ready';
-        return;
-      }
-      const [nextTasks, nextLibrary] = await Promise.all([tasksPromise, libraryPromise]);
-      if (id !== requestId || active.signal.aborted) return;
-      notes = [];
-      total = 0;
-      page = 0;
-      tasks = nextTasks ?? [];
-      libraryItems = nextLibrary ?? [];
-      resultQuery = currentQuery;
-      if (matchedCommands.length > 0 || tasks.length > 0 || libraryItems.length > 0) {
-        error = null;
-        phase = 'ready';
-      } else {
-        error = $t.error(cause, 'Unable to search right now.');
-        phase = 'error';
-      }
-    }
-  }
 
   function handleInput(event: Event): void {
     query = (event.currentTarget as HTMLInputElement).value;
@@ -415,7 +248,7 @@
       getPaletteItems()[0]?.click();
       return;
     }
-    if (phase === 'ready' && trimmed === resultQuery) {
+    if (results.phase === 'ready' && trimmed === results.resultQuery) {
       const first = getPaletteItems()[0];
       if (first) {
         first.click();
@@ -483,6 +316,47 @@
   }
 </script>
 
+{#snippet commands(label: 'Quick actions' | 'Go to', entries: CommandEntry[])}
+  {#if entries.length > 0}
+    <section aria-label={$t(label)} class="palette-section">
+      <h3 class="palette-section-title">{$t(label)}</h3>
+      <ul class="palette-list">
+        {#each entries as entry (entry.id)}
+          {const Icon = $derived(entry.icon)}
+          <li>
+            {#if entry.href}
+              <a
+                class="palette-row"
+                data-palette-item
+                href={entry.href}
+                onclick={(event) => handleCommandLink(event, entry)}
+                onkeydown={handleItemKeydown}
+              >
+                <Icon aria-hidden="true" class="palette-row-icon" />
+                <span class="palette-row-label">{$t(entry.labelKey)}</span>
+                {#if entry.current}
+                  <span class="palette-badge">{$t('Current')}</span>
+                {/if}
+              </a>
+            {:else}
+              <button
+                class="palette-row"
+                data-palette-item
+                onclick={entry.run}
+                onkeydown={handleItemKeydown}
+                type="button"
+              >
+                <Icon aria-hidden="true" class="palette-row-icon" />
+                <span class="palette-row-label">{$t(entry.labelKey)}</span>
+              </button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+{/snippet}
+
 <Dialog.Root bind:open>
   <Dialog.Content
     class="palette-dialog"
@@ -540,120 +414,40 @@
     </form>
 
     <div
-      aria-busy={phase === 'searching' || phase === 'loading-more'}
+      aria-busy={results.phase === 'searching' || results.phase === 'loading-more'}
       class="palette-body"
       bind:this={resultsElement}
     >
       {#if !trimmed}
-        {#if quickActions.length > 0}
-          <section aria-label={$t('Quick actions')} class="palette-section">
-            <h3 class="palette-section-title">{$t('Quick actions')}</h3>
-            <ul class="palette-list">
-              {#each quickActions as entry (entry.id)}
-                {const Icon = $derived(entry.icon)}
-                <li>
-                  <button
-                    class="palette-row"
-                    data-palette-item
-                    onclick={entry.run}
-                    onkeydown={handleItemKeydown}
-                    type="button"
-                  >
-                    <Icon aria-hidden="true" class="palette-row-icon" />
-                    <span class="palette-row-label">{$t(entry.labelKey)}</span>
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/if}
-
-        <section aria-label={$t('Go to')} class="palette-section">
-          <h3 class="palette-section-title">{$t('Go to')}</h3>
-          <ul class="palette-list">
-            {#each navigationCommands as entry (entry.id)}
-              {const Icon = $derived(entry.icon)}
-              <li>
-                <a
-                  class="palette-row"
-                  data-palette-item
-                  href={entry.href}
-                  onclick={(event) => handleCommandLink(event, entry)}
-                  onkeydown={handleItemKeydown}
-                >
-                  <Icon aria-hidden="true" class="palette-row-icon" />
-                  <span class="palette-row-label">{$t(entry.labelKey)}</span>
-                  {#if entry.current}
-                    <span class="palette-badge">{$t('Current')}</span>
-                  {/if}
-                </a>
-              </li>
-            {/each}
-          </ul>
-        </section>
-      {:else if phase === 'searching' && !hasAnyResults}
+        {@render commands('Quick actions', quickActions)}
+        {@render commands('Go to', navigationCommands)}
+      {:else if results.phase === 'searching' && !hasAnyResults}
         <p aria-live="polite" class="palette-loading">
           <Spinner />
           {$t('Searching…')}
         </p>
-      {:else if phase === 'error' && !hasAnyResults}
+      {:else if results.phase === 'error' && !hasAnyResults}
         <div class="palette-empty" role="alert">
           <p class="palette-empty-title">{$t('Unable to search right now.')}</p>
-          {#if error}<p>{error}</p>{/if}
+          {#if results.error}<p>{results.error}</p>{/if}
           <Button onclick={() => void search(1)} size="sm" variant="secondary">
             {$t('Try again')}
           </Button>
         </div>
-      {:else if phase === 'ready' && !hasAnyResults}
+      {:else if results.phase === 'ready' && !hasAnyResults}
         <div class="palette-empty">
           <p class="palette-empty-title">{$t('No results found')}</p>
           <p>{$t('Try another keyword.')}</p>
         </div>
       {:else}
-        {#if matchedCommands.length > 0}
-          <section aria-label={$t('Quick actions')} class="palette-section">
-            <h3 class="palette-section-title">{$t('Quick actions')}</h3>
-            <ul class="palette-list">
-              {#each matchedCommands as entry (entry.id)}
-                {const Icon = $derived(entry.icon)}
-                <li>
-                  {#if entry.href}
-                    <a
-                      class="palette-row"
-                      data-palette-item
-                      href={entry.href}
-                      onclick={(event) => handleCommandLink(event, entry)}
-                      onkeydown={handleItemKeydown}
-                    >
-                      <Icon aria-hidden="true" class="palette-row-icon" />
-                      <span class="palette-row-label">{$t(entry.labelKey)}</span>
-                      {#if entry.current}
-                        <span class="palette-badge">{$t('Current')}</span>
-                      {/if}
-                    </a>
-                  {:else}
-                    <button
-                      class="palette-row"
-                      data-palette-item
-                      onclick={entry.run}
-                      onkeydown={handleItemKeydown}
-                      type="button"
-                    >
-                      <Icon aria-hidden="true" class="palette-row-icon" />
-                      <span class="palette-row-label">{$t(entry.labelKey)}</span>
-                    </button>
-                  {/if}
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/if}
+        {@render commands('Quick actions', matchedActions)}
+        {@render commands('Go to', matchedNav)}
 
-        {#if tasks.length > 0}
+        {#if results.tasks.length > 0}
           <section aria-label={$t('Tasks')} class="palette-section">
             <h3 class="palette-section-title">{$t('Tasks')}</h3>
             <ul class="palette-list">
-              {#each tasks as task (task.uid)}
+              {#each results.tasks as task (task.uid)}
                 <li>
                   <button
                     class="palette-row"
@@ -676,11 +470,11 @@
           </section>
         {/if}
 
-        {#if libraryItems.length > 0}
+        {#if results.libraryItems.length > 0}
           <section aria-label={$t('Library')} class="palette-section">
             <h3 class="palette-section-title">{$t('Library')}</h3>
             <ul class="palette-list">
-              {#each libraryItems as item (item.uid)}
+              {#each results.libraryItems as item (item.uid)}
                 <li>
                   <button
                     class="palette-row"
@@ -690,7 +484,7 @@
                     type="button"
                   >
                     <BookOpen aria-hidden="true" class="palette-row-icon" />
-                    <span class="palette-row-text">
+                    <span class="palette-row-text article">
                       <span class="palette-row-label">{item.title || $t('Untitled link')}</span>
                       <span class="palette-row-meta">{librarySubtitle(item)}</span>
                     </span>
@@ -701,14 +495,16 @@
           </section>
         {/if}
 
-        {#if notes.length > 0}
+        {#if results.notes.length > 0}
           <section aria-label={$t('Memos')} class="palette-section">
             <p aria-live="polite" class="palette-section-title palette-section-header">
               <span>{$t('Memos')}</span>
               <span class="palette-count">
-                {$t(total === 1 ? '{count} result' : '{count} results', { count: total })}
+                {$t(results.total === 1 ? '{count} result' : '{count} results', {
+                  count: results.total,
+                })}
               </span>
-              {#if phase === 'searching'}<Spinner class="size-3" />{/if}
+              {#if results.phase === 'searching'}<Spinner class="size-3" />{/if}
             </p>
             <ul aria-label={$t('Search results')} class="palette-results">
               {#each memoResults as { note, segments } (note.uid)}
@@ -739,16 +535,20 @@
               {/each}
             </ul>
             {#if hasMore}
-              {#if appendError}
+              {#if results.appendError}
                 <div class="palette-more" role="alert">
-                  <p>{appendError}</p>
-                  <Button onclick={() => void search(page + 1)} size="sm" variant="secondary">
+                  <p>{results.appendError}</p>
+                  <Button
+                    onclick={() => void search(results.page + 1)}
+                    size="sm"
+                    variant="secondary"
+                  >
                     {$t('Try again')}
                   </Button>
                 </div>
               {:else if supportsObserver}
                 <div aria-hidden="true" class="palette-sentinel" bind:this={sentinel}></div>
-                {#if phase === 'loading-more'}
+                {#if results.phase === 'loading-more'}
                   <p aria-live="polite" class="palette-more-status">
                     <Spinner class="size-3" />
                     {$t('Loading…')}
@@ -757,8 +557,8 @@
               {:else}
                 <div class="palette-more">
                   <Button
-                    disabled={phase === 'loading-more' || trimmed !== resultQuery}
-                    onclick={() => void search(page + 1)}
+                    disabled={results.phase === 'loading-more' || trimmed !== results.resultQuery}
+                    onclick={() => void search(results.page + 1)}
                     size="sm"
                     variant="secondary"
                   >
@@ -768,7 +568,7 @@
               {/if}
             {/if}
           </section>
-        {:else if phase === 'searching'}
+        {:else if results.phase === 'searching'}
           <p aria-live="polite" class="palette-more-status">
             <Spinner class="size-3" />
             {$t('Searching…')}
@@ -877,7 +677,7 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 12px;
+    gap: 16px;
     min-height: 0;
     padding: 10px 8px;
     overflow-x: hidden;
@@ -886,7 +686,9 @@
   }
 
   .palette-section {
+    flex: none;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }
 
@@ -894,8 +696,8 @@
     margin: 0;
     padding: 2px 8px;
     color: var(--muted-foreground);
-    font-size: 11px;
-    font-weight: 500;
+    font-size: 12px;
+    font-weight: 600;
     line-height: 16px;
     letter-spacing: 0.02em;
   }
@@ -965,6 +767,18 @@
     justify-content: space-between;
   }
 
+  .palette-row-text.article {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .article .palette-row-meta {
+    max-width: 100%;
+    font-family: inherit;
+    font-size: 12px;
+  }
+
   .palette-row-label {
     overflow: hidden;
     flex: 1;
@@ -975,7 +789,7 @@
 
   .palette-row-meta {
     flex: none;
-    max-width: 12rem;
+    max-width: 46%;
     overflow: hidden;
     color: var(--muted-foreground);
     font-family: var(--font-mono);
@@ -992,14 +806,14 @@
     background: var(--muted);
     border-radius: 4px;
     font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 500;
+    font-size: 12px;
+    font-weight: 600;
     line-height: 16px;
   }
 
   .palette-results {
     display: grid;
-    gap: 6px;
+    gap: 0;
     padding: 0;
     margin: 0;
     list-style: none;
@@ -1008,15 +822,19 @@
   .palette-result {
     display: grid;
     gap: 4px;
-    padding: 10px 12px;
+    padding: 10px 8px;
     color: var(--foreground);
-    background: var(--card);
-    border: 1px solid var(--border);
+    background: transparent;
+    border: 1px solid transparent;
     border-radius: var(--radius-md);
     text-decoration: none;
     transition:
       border-color 120ms ease,
       background-color 120ms ease;
+  }
+
+  .palette-results li + li {
+    border-top: 1px solid var(--border);
   }
 
   .palette-result:hover {
@@ -1046,7 +864,7 @@
   }
 
   .result-pin {
-    color: var(--foreground);
+    color: var(--primary);
     font-weight: 600;
   }
 
@@ -1178,6 +996,10 @@
 
     .palette-form {
       padding-inline: 12px 8px;
+    }
+
+    .palette-row {
+      min-height: 44px;
     }
 
     .palette-form input {

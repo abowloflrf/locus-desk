@@ -64,6 +64,21 @@ async function editTitle(target: HTMLElement, uid: string, value: string) {
 }
 
 describe('Task list redesign', () => {
+  it('marks only overdue open dates and keeps the full title accessible in Todo', async () => {
+    const title = '长任务标题'.repeat(50);
+    const { target, component } = await setup(
+      [task('Late', { title, dueDate: '2026-09-04' }), task('Today')],
+      'todo',
+    );
+    try {
+      expect(target.querySelector('time.overdue')?.getAttribute('datetime')).toBe('2026-09-04');
+      expect(target.querySelector('time.today')?.textContent).toBe('Today');
+      expect(button('Edit ' + title, target).title).toBe(title);
+    } finally {
+      await unmount(component);
+    }
+  });
+
   it('includes future and undated tasks in Todo', async () => {
     const { target, component } = await setup(
       [task('Later', { dueDate: '2026-09-07' }), task('Undated', { dueDate: null })],

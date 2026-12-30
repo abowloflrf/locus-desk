@@ -90,13 +90,13 @@
 
 <div
   class={cn(
-    'page pb-[calc(2rem+env(safe-area-inset-bottom))]',
+    'page memo-focus pb-[calc(2rem+env(safe-area-inset-bottom))]',
     editing ? 'flex h-full min-h-[260px] flex-col' : 'max-w-[48rem] pt-0',
   )}
 >
   <header
     class={editing
-      ? 'mb-6 flex shrink-0 flex-wrap items-center justify-between gap-2'
+      ? 'mb-4 flex shrink-0 flex-wrap items-center justify-between gap-2'
       : 'sticky top-0 z-10 mb-4 bg-background pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2'}
   >
     <Button
@@ -143,3 +143,25 @@
     </article>
   {/if}
 </div>
+
+<style>
+  .memo-focus {
+    max-width: 760px;
+  }
+
+  .memo-focus > header {
+    min-height: 44px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+  }
+
+  .memo-focus article {
+    padding-block: 12px 32px;
+    overflow-wrap: anywhere;
+  }
+
+  .memo-focus :global(.prose-content) {
+    font-size: clamp(16px, 1.5vw, 18px);
+    line-height: 1.8;
+  }
+</style>

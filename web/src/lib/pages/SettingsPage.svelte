@@ -16,6 +16,15 @@
   import TranslationSettings from '../components/TranslationSettings.svelte';
   import type { StaticMessageKey } from '$lib/messages';
   import { getAiSettings, saveAiSettings, testAiSettings, type AiSettings } from '../api/settings';
+  import type { SessionInfo } from '../api/types';
+
+  let {
+    onLogout,
+    session,
+  }: {
+    onLogout?: () => void | Promise<void>;
+    session?: SessionInfo;
+  } = $props();
 
   const { t } = getLocale();
 
@@ -40,6 +49,7 @@
   let success = $state(false);
   let errors = $state<Record<string, StaticMessageKey>>({});
   let form = $state<HTMLFormElement>();
+  let tabList = $state<HTMLElement | null>(null);
   const controller = new AbortController();
   let dirty = $derived(
     saved !== null &&
@@ -52,6 +62,45 @@
   onMount(() => {
     void load();
     return () => controller.abort();
+  });
+
+  $effect(() => {
+    const list = tabList;
+    if (!list || typeof IntersectionObserver === 'undefined') return;
+    if (typeof CSS !== 'undefined' && CSS.supports?.('animation-timeline', 'scroll()')) return;
+    const first = list.firstElementChild;
+    const last = list.lastElementChild;
+    if (!first || !last) return;
+
+    // Fallback edge-fade hints when scroll-driven animations are unavailable.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const { target, intersectionRatio } of entries) {
+          list.classList.toggle(
+            target === first ? 'more-start' : 'more-end',
+            intersectionRatio < 1,
+          );
+        }
+      },
+      { root: list, threshold: 1, rootMargin: '1px' },
+    );
+    observer.observe(first);
+    observer.observe(last);
+    return () => {
+      observer.disconnect();
+      list.classList.remove('more-start', 'more-end');
+    };
+  });
+
+  $effect(() => {
+    const current = active;
+    if (!tabList || !current) return;
+    const selected = tabList.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    selected?.scrollIntoView?.({
+      block: 'nearest',
+      inline: 'nearest',
+      container: 'nearest',
+    } as ScrollIntoViewOptions);
   });
 
   async function load() {
@@ -173,18 +222,15 @@
   <header class="page-header">
     <h1 class="max-md:sr-only">{$t('Settings')}</h1>
   </header>
-  <Tabs.Root bind:value={active} class="max-w-[640px]">
-    <Tabs.List aria-label={$t('Settings')} class="mb-4 flex gap-4 overflow-x-auto border-b">
+  <Tabs.Root bind:value={active} class="settings-tabs">
+    <Tabs.List bind:ref={tabList} aria-label={$t('Settings')} class="settings-list">
       {#each tabs as [value, label] (value)}
-        <Tabs.Trigger
-          {value}
-          class="-mb-px shrink-0 whitespace-nowrap border-b-2 border-transparent py-2 text-[13px] font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:border-foreground data-[state=active]:text-foreground"
-        >
+        <Tabs.Trigger {value} class="settings-tab">
           {$t(label)}
         </Tabs.Trigger>
       {/each}
     </Tabs.List>
-    <Tabs.Content value="general"><GeneralSettings /></Tabs.Content>
+    <Tabs.Content value="general"><GeneralSettings {onLogout} {session} /></Tabs.Content>
     <Tabs.Content value="summary">
       <p class="mb-4 text-[13px] leading-5 text-muted-foreground">
         {$t('Configure an OpenAI-compatible provider for article summaries in Library.')}
@@ -230,7 +276,7 @@
               {#if errors.model}<Field.Error id="ai-model-error">{$t(errors.model)}</Field.Error
                 >{/if}
             </Field.Field>
-            <Field.Field orientation="horizontal" class="items-start gap-2.5">
+            <Field.Field orientation="horizontal" class="items-start gap-2.5 border-t pt-5">
               <Checkbox
                 id="ai-auto-summarize"
                 class="mt-0.5"
@@ -274,3 +320,94 @@
     <Tabs.Content value="tokens"><ApiTokenSettings /></Tabs.Content>
   </Tabs.Root>
 </div>
+
+<style>
+  .settings-page :global(.settings-tabs) {
+    max-width: 680px;
+    margin-inline: auto;
+    container-type: inline-size;
+  }
+  .settings-page :global(.settings-list) {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 4px;
+    margin-bottom: 22px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-snap-type: inline proximity;
+    border-bottom: 1px solid var(--border);
+    --fade-size: 2.5rem;
+    --fade-dir: right;
+    --fade-start-pos: 0;
+    --fade-end-pos: 100%;
+    scroll-padding-inline: var(--fade-size);
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to var(--fade-dir), black, transparent) var(--fade-start-pos) 0 /
+        var(--tab-fade-start) 100% no-repeat no-clip,
+      linear-gradient(to var(--fade-dir), transparent, black) var(--fade-end-pos) 0 /
+        var(--tab-fade-end) 100% no-repeat no-clip;
+    animation:
+      tab-reveal-fade-start linear both,
+      tab-hide-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range:
+      0 var(--fade-size),
+      calc(100% - var(--fade-size)) 100%;
+  }
+  .settings-page :global(.settings-list::-webkit-scrollbar) {
+    display: none;
+  }
+  .settings-page :global(.settings-list:dir(rtl)) {
+    --fade-dir: left;
+    --fade-start-pos: 100%;
+    --fade-end-pos: 0;
+  }
+  @supports not (animation-timeline: scroll()) {
+    .settings-page :global(.settings-list) {
+      animation: none;
+      transition:
+        --tab-fade-start 0.2s,
+        --tab-fade-end 0.2s;
+    }
+    .settings-page :global(.settings-list.more-start) {
+      --tab-fade-start: var(--fade-size);
+    }
+    .settings-page :global(.settings-list.more-end) {
+      --tab-fade-end: var(--fade-size);
+    }
+  }
+  .settings-page :global(.settings-tab) {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    padding: 9px 12px;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--muted-foreground);
+    scroll-snap-align: start;
+  }
+  .settings-page :global(.settings-tab:hover),
+  .settings-page :global(.settings-tab[aria-selected='true']) {
+    color: var(--foreground);
+  }
+  .settings-page :global(.settings-tab[aria-selected='true']::after) {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    border-block-end: 2px solid var(--primary);
+  }
+  .settings-page :global(.settings-tab:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  @container (width < 490px) {
+    .settings-page :global(.settings-tab) {
+      padding-inline: 10px;
+      min-height: 42px;
+    }
+  }
+</style>

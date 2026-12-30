@@ -38,6 +38,10 @@
   let inputGroup = $state<HTMLDivElement | null>(null);
   let textarea = $state<HTMLTextAreaElement | null>(null);
 
+  $effect(() => {
+    resizeTextarea();
+  });
+
   onMount(() => {
     void tick().then(() => {
       resizeTextarea();
@@ -128,7 +132,7 @@
   function resizeTextarea(): void {
     if (!textarea) return;
     textarea.style.height = 'auto';
-    textarea.style.height = `${Math.min(Math.max(textarea.scrollHeight, 64), 280)}px`;
+    textarea.style.height = `${Math.min(Math.max(textarea.scrollHeight, showActions ? 88 : 44), 280)}px`;
   }
 </script>
 
@@ -149,7 +153,7 @@
         aria-describedby={error ? 'composer-error' : undefined}
         aria-invalid={error ? 'true' : undefined}
         bind:ref={textarea}
-        class="min-h-16 max-h-[280px] flex-none transition-[height] duration-150"
+        class="min-h-11 max-h-[280px] flex-none"
         bind:value={() => content, updateContent}
         disabled={busy}
         id="note-composer-input"
@@ -160,15 +164,18 @@
         }}
         onkeydown={handleKeydown}
         placeholder={$t('Write a quick memo…')}
-        rows={2}
+        rows={1}
       />
       <InputGroup.Addon
         align="block-end"
         class="composer-actions"
         inert={showActions ? undefined : true}
+        onmousedown={(event) => {
+          if (event.button === 0) event.preventDefault();
+        }}
       >
-        <div class="min-h-0">
-          <div class="flex items-center gap-2 px-2.5 pt-1.5 pb-2">
+        <div class="min-h-0 w-full min-w-0">
+          <div class="composer-tools">
             {#if onFocusEdit}
               <Button
                 aria-label={$t('Edit full screen')}
@@ -192,8 +199,9 @@
               </Button>
             {/if}
             <div class="ml-auto flex items-center gap-1.5">
-              <Kbd.Root aria-hidden="true" class="hidden h-7 rounded-md px-1.5 text-xs sm:inline-flex"
-                >⌘↵</Kbd.Root
+              <Kbd.Root
+                aria-hidden="true"
+                class="hidden h-7 rounded-md px-1.5 text-xs md:inline-flex">⌘↵</Kbd.Root
               >
               <InputGroup.Button
                 class="composer-submit"
@@ -215,8 +223,51 @@
 </section>
 
 <style>
+  .note-composer :global([data-slot='input-group']) {
+    border-radius: var(--radius-xl);
+    background: var(--card);
+    box-shadow: var(--card-shadow);
+    transition:
+      border-color 150ms ease,
+      box-shadow 150ms ease;
+  }
+
+  .note-composer :global([data-slot='input-group']:focus-within) {
+    border-color: var(--ring);
+    box-shadow:
+      0 0 0 3px color-mix(in srgb, var(--ring) 14%, transparent),
+      var(--card-shadow);
+  }
+
+  .note-composer :global(textarea) {
+    padding: 10px 14px;
+    font-size: 15px;
+    line-height: 24px;
+  }
+
+  .composer-tools {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 4px;
+    padding: 4px 10px 10px;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 767px) {
+    .note-composer :global(textarea) {
+      font-size: 16px;
+    }
+
+    .composer-tools :global(button),
+    .composer-tools :global(a) {
+      min-height: 36px;
+    }
+  }
+
   .note-composer :global(.composer-actions) {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 1fr;
     min-block-size: 0;
     overflow: clip;

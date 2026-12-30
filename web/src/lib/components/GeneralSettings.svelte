@@ -1,8 +1,10 @@
 <script lang="ts">
+  import LogOut from '@lucide/svelte/icons/log-out';
   import Monitor from '@lucide/svelte/icons/monitor';
   import Moon from '@lucide/svelte/icons/moon';
   import Sun from '@lucide/svelte/icons/sun';
   import { onMount } from 'svelte';
+  import type { SessionInfo } from '../api/types';
   import { createLanguagePreference, getLocale, type UiError } from '../locale';
   import { theme, type ThemePreference } from '../theme';
   import * as Field from './ui/field';
@@ -12,9 +14,18 @@
   import PushNotificationSettings from './PushNotificationSettings.svelte';
   import StatusMessage from './StatusMessage.svelte';
 
+  let {
+    onLogout,
+    session,
+  }: {
+    onLogout?: () => void | Promise<void>;
+    session?: SessionInfo;
+  } = $props();
+
   const locale = getLocale(createLanguagePreference);
   const { preference, saving, t } = locale;
   let loading = $state(false);
+  let signingOut = $state(false);
   let failure = $state<UiError | null>(null);
   let error = $derived(failure && $t.error(failure.cause, failure.fallback));
   let saved = $state(false);
@@ -51,9 +62,19 @@
     if (value !== 'system' && value !== 'light' && value !== 'dark') return;
     theme.setPreference(value as ThemePreference);
   }
+
+  async function signOut() {
+    if (!onLogout || signingOut) return;
+    signingOut = true;
+    try {
+      await onLogout();
+    } finally {
+      signingOut = false;
+    }
+  }
 </script>
 
-<div class="flex flex-col gap-4">
+<div class="preferences">
   <Field.Group>
     <Field.Field class="sm:grid sm:grid-cols-[1fr_auto] sm:items-center sm:gap-x-6">
       <Field.Title id="appearance-label">{$t('Appearance')}</Field.Title>
@@ -126,11 +147,59 @@
       <StatusMessage tone="error">{error}</StatusMessage>
       <Button variant="outline" onclick={() => void load()}>{$t('Retry language settings')}</Button>
     {/if}
-
-    <PushNotificationSettings />
   </Field.Group>
 
   {#if $saving}<p role="status" class="text-sm text-muted-foreground">{$t('Saving language…')}</p
     >{/if}
   {#if saved}<StatusMessage tone="success">{$t('Language saved.')}</StatusMessage>{/if}
 </div>
+<PushNotificationSettings />
+
+{#if onLogout}
+  <div class="account-section">
+    <Field.Field class="sm:grid sm:grid-cols-[1fr_auto] sm:items-center sm:gap-x-6">
+      <Field.Title class="font-semibold" id="account-label">{$t('Account')}</Field.Title>
+      <div class="flex flex-wrap items-center gap-2 sm:col-start-2 sm:row-span-2 sm:row-start-1">
+        <Button
+          variant="destructive"
+          size="sm"
+          disabled={signingOut}
+          onclick={() => void signOut()}
+        >
+          {#if signingOut}
+            <Spinner data-icon="inline-start" />
+          {:else}
+            <LogOut data-icon="inline-start" aria-hidden="true" />
+          {/if}
+          {$t('Sign out')}
+        </Button>
+      </div>
+      <Field.Description id="account-description">
+        {#if session}
+          {$t('Signed in as {username}.', { username: session.user.username })}
+        {:else}
+          {$t('End the session on this device.')}
+        {/if}
+      </Field.Description>
+    </Field.Field>
+  </div>
+{/if}
+
+<style>
+  .preferences :global([data-slot='field-group']) {
+    gap: 0;
+  }
+  .preferences :global([data-slot='field']) {
+    padding-bottom: 22px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  .preferences :global([data-slot='field-label']) {
+    font-weight: 600;
+  }
+  .account-section {
+    padding-top: 20px;
+    margin-top: 22px;
+    border-top: 1px solid var(--border);
+  }
+</style>

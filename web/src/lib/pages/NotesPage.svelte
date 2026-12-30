@@ -1,12 +1,12 @@
 <script lang="ts">
   import { getLocale } from '$lib/locale';
 
-  import { onMount, tick, untrack, type Snippet } from 'svelte';
+  import { onMount, untrack, type Snippet } from 'svelte';
 
-  import { createNote, deleteNote, listNotes, listTags, updateNote } from '../api/notes';
+  import { createNote, listTags, updateNote } from '../api/notes';
   import type { Note, SessionInfo, UpdateNoteRequest } from '../api/types';
-  import { restoreMemoListPosition, type MemoListView } from '../memo-view';
-  import { provideMemoDrafts } from '../memo-drafts';
+  import type { MemoListView } from '../memo-view';
+  import { createMemoList } from '../memo-list.svelte';
   import type { OpenMemo } from '../routes';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import NoteComposer from '../components/NoteComposer.svelte';
@@ -17,21 +17,6 @@
   import * as Empty from '../components/ui/empty';
   import { Spinner } from '../components/ui/spinner';
   import * as ToggleGroup from '../components/ui/toggle-group';
-  import {
-    captureListFocus,
-    captureListScroll,
-    focusAppendedRow,
-    restoreListFocus,
-    type ListFocusSnapshot,
-  } from '../utils/focus';
-
-  import {
-    fetchLoadedPages,
-    mergePageItems,
-    type ListContinuationError,
-    type ListLoad,
-  } from '../utils/pagination';
-
   const { t } = getLocale();
 
   let {
@@ -48,131 +33,51 @@
     headerActions?: Snippet;
   } = $props();
 
-  const VISIBLE_TAG_LIMIT = 10;
-  let notes = $state<Note[]>([]);
+  const VISIBLE_TAG_LIMIT = 6;
+
   let tags = $state<string[]>([]);
   let tagsExpanded = $state(false);
-  const drafts = provideMemoDrafts(() => session);
+
   let selectedTag = $state(untrack(() => listView?.tag ?? ''));
-  const hasHiddenTags = $derived(tags.length > VISIBLE_TAG_LIMIT);
+  const mobileQuery = window.matchMedia?.('(max-width: 767px)');
+  let mobile = $state(mobileQuery?.matches ?? false);
+  const hasHiddenTags = $derived(!mobile && tags.length > VISIBLE_TAG_LIMIT);
   const visibleTags = $derived.by(() => {
     if (tagsExpanded || !hasHiddenTags) return tags;
     const head = tags.slice(0, VISIBLE_TAG_LIMIT);
     return selectedTag && !head.includes(selectedTag) ? [...head, selectedTag] : head;
   });
-  let resumeEditUid = $state(untrack(() => listView?.resumeEditUid));
-  let page = $state(0);
-  let total = $state(0);
-  let loading = $state(true);
-  let loadingMore = $state(false);
-  let loadError = $state<string | null>(null);
-  let continuationError = $state<ListContinuationError | null>(null);
-  let operationError = $state<string | null>(null);
-  let actionStatus = $state<string | null>(null);
-  let busyUids = $state<Set<string>>(new Set());
-  let pendingDelete = $state<Note | null>(null);
-  let deleteBusy = $state(false);
-  let deleteError = $state<string | null>(null);
-  let pageElement = $state<HTMLElement>();
-  let activeController: AbortController | null = null;
+  const {
+    list,
+    loadPage,
+    resetPagination,
+    invalidateListRequest,
+    handleSave,
+    toggleArchive,
+    confirmDelete,
+    requestDelete,
+    cancelDelete,
+    focusAfterDelete,
+    markBusy,
+    matchesCurrentFilter,
+    sorted,
+  } = createMemoList({
+    session: () => session,
+    view: () => listView,
+    archived: false,
+    filter: () => selectedTag,
+    refreshTags,
+  });
   let tagController: AbortController | null = null;
-  let deleteFocusSnapshot: ListFocusSnapshot | null = null;
-  let requestId = 0;
-  let disposed = false;
   let tagRequestId = 0;
-
   onMount(() => {
-    if (listView) listView.resumeEditUid = undefined;
-    const restoring = restoreMemoList(listView?.pages ?? 1, listView?.scrollTop ?? 0).finally(
-      () => {
-        resumeEditUid = undefined;
-      },
-    );
-    void refreshTags();
-    const refreshAfterFocusSave = () => {
-      void restoring.then(() => {
-        if (disposed) return;
-        void refreshTags();
-        void loadNotesPage('refresh');
-      });
-    };
-    window.addEventListener('locus:memos-changed', refreshAfterFocusSave);
-
+    const updateMobile = (event: MediaQueryListEvent) => (mobile = event.matches);
+    mobileQuery?.addEventListener('change', updateMobile);
     return () => {
-      window.removeEventListener('locus:memos-changed', refreshAfterFocusSave);
-      disposed = true;
-      invalidateListRequest();
+      mobileQuery?.removeEventListener('change', updateMobile);
       tagController?.abort();
     };
   });
-
-  async function restoreMemoList(pages: number, scrollTop: number): Promise<void> {
-    if (!(await loadNotesPage('reset'))) return;
-    if (pages > page && !(await loadNotesPage('refresh', pages))) return;
-    const id = requestId;
-    await tick();
-    if (id !== requestId) return;
-    restoreMemoListPosition(pageElement, scrollTop, listView);
-  }
-
-  async function loadNotesPage(load: ListLoad, lastPage = Math.max(1, page)): Promise<boolean> {
-    if (disposed) return false;
-    if (load === 'append' && (loading || loadingMore || page === 0)) return false;
-    const continuation =
-      load === 'append' || load === 'refresh'
-        ? pageElement?.querySelector('[data-list-continuation]')
-        : null;
-    const id = ++requestId;
-    activeController?.abort();
-    const { signal } = (activeController = new AbortController());
-    loading = load !== 'append';
-    loadingMore = load === 'append';
-    loadError = null;
-    if (load === 'reset') continuationError = null;
-
-    const fetchPage = (nextPage: number) =>
-      listNotes({ page: nextPage, pageSize: 30, status: 'ACTIVE', tag: selectedTag }, signal);
-    try {
-      const response =
-        load === 'refresh'
-          ? await fetchLoadedPages(lastPage, fetchPage, signal)
-          : await fetchPage(load === 'reset' ? 1 : page + 1);
-      if (id !== requestId || signal.aborted) return false;
-
-      continuationError = null;
-      const restoreScroll = load === 'refresh' ? captureListScroll(pageElement) : undefined;
-      const nextFocusUid =
-        continuation === document.activeElement
-          ? response.items.find((item) => !notes.some((visible) => visible.uid === item.uid))?.uid
-          : undefined;
-      const result = load === 'append' ? mergePageItems(notes, response.items) : response.items;
-      notes = sortNotes(result);
-      page = response.page;
-      total = response.total;
-      if (listView) listView.pages = page;
-      if (restoreScroll) {
-        await tick();
-        if (id === requestId && !signal.aborted) restoreScroll();
-      }
-      if (continuation && nextFocusUid && id === requestId && !signal.aborted) {
-        await focusAppendedRow(pageElement, continuation, nextFocusUid);
-      }
-      return id === requestId && !signal.aborted;
-    } catch (cause) {
-      if (id === requestId && !signal.aborted) {
-        const message = $t.error(cause, 'Unable to load memos.');
-        if (load === 'reset' || page === 0) loadError = message;
-        else continuationError = { load, message, lastPage };
-      }
-      return false;
-    } finally {
-      if (id === requestId) {
-        loading = false;
-        loadingMore = false;
-      }
-    }
-  }
-
   async function refreshTags(): Promise<void> {
     const id = ++tagRequestId;
     tagController?.abort();
@@ -186,6 +91,36 @@
     }
   }
 
+  function trackTagScroll(bar: HTMLElement, tag: string) {
+    if (!mobile) return;
+    const group = bar.querySelector<HTMLElement>('.tag-filter')!;
+    const updateFade = () => {
+      bar.classList.toggle('has-more', bar.scrollWidth - bar.clientWidth - bar.scrollLeft > 1);
+    };
+    const reveal = () => {
+      const active = Array.from(group.querySelectorAll('button')).find(
+        (button) => (button.dataset.tag ?? '') === tag,
+      );
+      if (active) {
+        const bounds = bar.getBoundingClientRect();
+        const item = active.getBoundingClientRect();
+        if (item.left < bounds.left) bar.scrollLeft += item.left - bounds.left;
+        else if (item.right > bounds.right - 24) bar.scrollLeft += item.right - bounds.right + 24;
+      }
+      updateFade();
+    };
+    const observer = new ResizeObserver(reveal);
+    observer.observe(bar);
+    observer.observe(group);
+    bar.addEventListener('scroll', updateFade);
+    reveal();
+    return () => {
+      observer.disconnect();
+      bar.removeEventListener('scroll', updateFade);
+      bar.classList.remove('has-more');
+    };
+  }
+
   function selectTag(tag: string): void {
     selectedTag = selectedTag === tag ? '' : tag;
     handleTagFilterChange();
@@ -194,54 +129,24 @@
   function handleTagFilterChange(): void {
     if (listView) listView.tag = selectedTag;
     resetPagination();
-    void loadNotesPage('reset');
+    void loadPage('reset');
   }
 
   async function handleCreate(content: string): Promise<Note> {
     invalidateListRequest();
-    operationError = null;
+    list.operationError = null;
     try {
       const note = await createNote({ content });
       if (matchesCurrentFilter(note)) {
-        notes = sortNotes([note, ...notes]);
-        total += 1;
+        list.notes = sorted([note, ...list.notes]);
+        list.total += 1;
       }
       void refreshTags();
-      void loadNotesPage('refresh');
+      void loadPage('refresh');
       return note;
     } catch (cause) {
-      void loadNotesPage('refresh');
+      void loadPage('refresh');
       throw cause;
-    }
-  }
-
-  async function handleSave(note: Note, content: string): Promise<void> {
-    const focusSnapshot = captureListFocus(pageElement, note.uid);
-    invalidateListRequest();
-    markBusy(note.uid, true);
-    operationError = null;
-    actionStatus = null;
-    try {
-      const updated = await updateNote(note.uid, { content });
-      if (matchesCurrentFilter(updated)) {
-        notes = notes.map((item) => (item.uid === updated.uid ? updated : item));
-      } else {
-        const wasVisible = notes.some((item) => item.uid === updated.uid);
-        notes = notes.filter((item) => item.uid !== updated.uid);
-        if (wasVisible) {
-          total = Math.max(0, total - 1);
-          actionStatus = $t('Memo updated and removed from the current view.');
-          await restoreListFocus(pageElement, focusSnapshot);
-        }
-      }
-      void refreshTags();
-      void loadNotesPage('refresh');
-    } catch (cause) {
-      operationError = $t.error(cause, 'Unable to save the memo.');
-      void loadNotesPage('refresh');
-      throw cause;
-    } finally {
-      markBusy(note.uid, false);
     }
   }
 
@@ -249,137 +154,34 @@
     await optimisticUpdate(note, { pinned: !note.pinned });
   }
 
-  async function handleArchive(note: Note): Promise<void> {
-    const focusSnapshot = captureListFocus(pageElement, note.uid);
-    invalidateListRequest();
-    actionStatus = null;
-    const wasVisible = notes.some((item) => item.uid === note.uid);
-    notes = notes.filter((item) => item.uid !== note.uid);
-    if (wasVisible) total = Math.max(0, total - 1);
-    markBusy(note.uid, true);
-    operationError = null;
-    await restoreListFocus(pageElement, focusSnapshot);
-
-    try {
-      await updateNote(note.uid, { status: 'ARCHIVED' });
-      const returnedDuringRequest = notes.some((item) => item.uid === note.uid);
-      notes = notes.filter((item) => item.uid !== note.uid);
-      if (returnedDuringRequest) total = Math.max(0, total - 1);
-      actionStatus = $t('Memo archived.');
-      void refreshTags();
-      void loadNotesPage('refresh');
-    } catch (cause) {
-      if (matchesCurrentFilter(note) && !notes.some((item) => item.uid === note.uid)) {
-        notes = sortNotes([note, ...notes]);
-        total += 1;
-      }
-      operationError = $t.error(cause, 'Unable to archive the memo.');
-      void loadNotesPage('refresh');
-    } finally {
-      markBusy(note.uid, false);
-    }
-  }
-
   async function optimisticUpdate(note: Note, payload: UpdateNoteRequest): Promise<void> {
     invalidateListRequest();
     const optimistic = { ...note, ...payload } as Note;
-    notes = sortNotes(notes.map((item) => (item.uid === note.uid ? optimistic : item)));
+    list.notes = sorted(list.notes.map((item) => (item.uid === note.uid ? optimistic : item)));
     markBusy(note.uid, true);
-    operationError = null;
+    list.operationError = null;
 
     try {
       const updated = await updateNote(note.uid, payload);
-      notes = sortNotes(notes.map((item) => (item.uid === note.uid ? updated : item)));
-      void loadNotesPage('refresh');
+      list.notes = sorted(list.notes.map((item) => (item.uid === note.uid ? updated : item)));
+      void loadPage('refresh');
     } catch (cause) {
-      notes = sortNotes(notes.map((item) => (item.uid === note.uid ? note : item)));
-      operationError = $t.error(cause, 'Unable to update the memo.');
-      void loadNotesPage('refresh');
+      list.notes = sorted(list.notes.map((item) => (item.uid === note.uid ? note : item)));
+      list.operationError = $t.error(cause, 'Unable to update the memo.');
+      void loadPage('refresh');
     } finally {
       markBusy(note.uid, false);
     }
   }
-
-  async function confirmDelete(): Promise<void> {
-    if (!pendingDelete) return;
-    const note = pendingDelete;
-    invalidateListRequest();
-    deleteBusy = true;
-    deleteError = null;
-    try {
-      await deleteNote(note.uid);
-      drafts.write(note.uid, null);
-      notes = notes.filter((item) => item.uid !== note.uid);
-      total = Math.max(0, total - 1);
-      pendingDelete = null;
-      deleteError = null;
-      actionStatus = $t('Memo deleted.');
-      void refreshTags();
-      void loadNotesPage('refresh');
-    } catch (cause) {
-      deleteError = $t.error(cause, 'Unable to delete the memo.');
-      void loadNotesPage('refresh');
-    } finally {
-      deleteBusy = false;
-    }
-  }
-
-  function requestDelete(note: Note): void {
-    deleteFocusSnapshot = captureListFocus(pageElement, note.uid);
-    deleteError = null;
-    actionStatus = null;
-    pendingDelete = note;
-  }
-
-  function cancelDelete(): void {
-    deleteFocusSnapshot = null;
-    deleteError = null;
-    pendingDelete = null;
-  }
-
-  async function focusAfterDelete(): Promise<void> {
-    const snapshot = deleteFocusSnapshot;
-    deleteFocusSnapshot = null;
-    if (snapshot) await restoreListFocus(pageElement, snapshot);
-    else document.getElementById('main-content')?.focus();
-  }
-
-  function matchesCurrentFilter(note: Note): boolean {
-    return !selectedTag || note.tags.includes(selectedTag);
-  }
-
-  function sortNotes(items: Note[]): Note[] {
-    return [...items].sort((left, right) => {
-      if (left.pinned !== right.pinned) return left.pinned ? -1 : 1;
-      return right.createdAt.localeCompare(left.createdAt);
-    });
-  }
-
-  function markBusy(uid: string, busy: boolean): void {
-    const next = new Set(busyUids);
-    if (busy) next.add(uid);
-    else next.delete(uid);
-    busyUids = next;
-  }
-
-  function resetPagination(): void {
-    page = 0;
-    continuationError = null;
-    if (listView) listView.pages = 1;
-  }
-
-  function invalidateListRequest(): void {
-    requestId += 1;
-    activeController?.abort();
-    activeController = null;
-    loading = false;
-    loadingMore = false;
-  }
 </script>
 
-<div bind:this={pageElement} class="page notes-page">
+<div bind:this={list.pageElement} class="page notes-page">
   <header class="page-header max-md:sr-only">
-    <h1>{$t('Memos')}</h1>
+    <h1
+      >{$t('Memos')}{#if !list.loading && !list.loadError}<span class="page-count"
+          >{list.total}</span
+        >{/if}</h1
+    >
     {#if headerActions}
       <div class="page-header-actions">
         {@render headerActions()}
@@ -394,7 +196,7 @@
   />
 
   {#if tags.length > 0}
-    <div class="tag-toolbar">
+    <div class="tag-toolbar" {@attach (bar) => trackTagScroll(bar, selectedTag)}>
       <ToggleGroup.Root
         aria-label={$t('Filter by tag')}
         bind:value={selectedTag}
@@ -406,7 +208,7 @@
       >
         <ToggleGroup.Item value="">{$t('All')}</ToggleGroup.Item>
         {#each visibleTags as tag (tag)}
-          <ToggleGroup.Item class="min-w-0" value={tag} title={`#${tag}`}>
+          <ToggleGroup.Item class="min-w-0" data-tag={tag} value={tag} title={`#${tag}`}>
             <span class="truncate font-mono"><span class="mr-0.5">#</span>{tag}</span>
           </ToggleGroup.Item>
         {/each}
@@ -414,45 +216,45 @@
       {#if hasHiddenTags}
         <Button
           aria-expanded={tagsExpanded}
+          aria-label={tagsExpanded
+            ? $t('Show fewer tags')
+            : $t('Show all tags ({count})', { count: tags.length })}
           class="tag-expand-toggle"
           onclick={() => (tagsExpanded = !tagsExpanded)}
           size="xs"
           variant="ghost"
         >
-          {tagsExpanded
-            ? $t('Show fewer tags')
-            : $t('Show all tags ({count})', { count: tags.length })}
+          {tagsExpanded ? $t('Show fewer tags') : `+${tags.length - visibleTags.length}`}
         </Button>
       {/if}
     </div>
   {/if}
 
-  {#if operationError}<StatusMessage tone="error">{operationError}</StatusMessage>{/if}
+  {#if list.operationError}<StatusMessage tone="error">{list.operationError}</StatusMessage>{/if}
   <div aria-atomic="true" aria-live="polite" class="sr-only" data-action-status role="status">
-    {actionStatus ?? ''}
+    {list.actionStatus ?? ''}
   </div>
-  {#if loading && notes.length > 0}<span aria-live="polite" class="sr-only"
+  {#if list.loading && list.notes.length > 0}<span aria-live="polite" class="sr-only"
       >{$t('Updating memos…')}</span
     >{/if}
 
-  {#if loading && notes.length === 0}
+  {#if list.loading && list.notes.length === 0}
     <div aria-live="polite" class="loading-state flex items-center justify-center gap-2">
       <Spinner />
       {$t('Loading memos…')}
     </div>
-  {:else if loadError}
+  {:else if list.loadError}
     <Empty.Root>
       <Empty.Header>
         <Empty.Title>{$t('Memos are unavailable')}</Empty.Title>
-        <Empty.Description>{loadError}</Empty.Description>
+        <Empty.Description>{list.loadError}</Empty.Description>
       </Empty.Header>
       <Empty.Content>
-        <Button onclick={() => void loadNotesPage('reset')} variant="secondary"
-          >{$t('Try again')}</Button
+        <Button onclick={() => void loadPage('reset')} variant="secondary">{$t('Try again')}</Button
         >
       </Empty.Content>
     </Empty.Root>
-  {:else if notes.length === 0}
+  {:else if list.notes.length === 0}
     <Empty.Root>
       <Empty.Header>
         <Empty.Title
@@ -467,47 +269,51 @@
     </Empty.Root>
   {:else}
     <NoteTimeline
-      {busyUids}
-      {notes}
-      onArchive={handleArchive}
+      busyUids={list.busyUids}
+      notes={list.notes}
+      onArchive={toggleArchive}
       onDelete={requestDelete}
       {onOpenMemo}
       onPin={handlePin}
       onSave={handleSave}
       onTag={selectTag}
-      {resumeEditUid}
+      resumeEditUid={list.resumeEditUid}
       timeZone={session.workspace.timezone}
     />
   {/if}
   <ListContinuation
-    error={continuationError}
-    hasMore={page > 0 && !loadError && notes.length < total}
-    {loading}
-    {loadingMore}
+    error={list.continuationError}
+    hasMore={list.page > 0 && !list.loadError && list.notes.length < list.total}
+    loading={list.loading}
+    loadingMore={list.loadingMore}
     label={$t('Load older memos')}
-    onLoad={loadNotesPage}
+    onLoad={loadPage}
   />
 </div>
 
 <ConfirmDialog
-  busy={deleteBusy}
+  busy={list.deleteBusy}
   confirmLabel={$t('Delete memo')}
-  error={deleteError}
+  error={list.deleteError}
   message={$t('This memo will be permanently deleted. This action cannot be undone.')}
   onCancel={cancelDelete}
   onConfirm={confirmDelete}
   onFallbackFocus={focusAfterDelete}
-  open={Boolean(pendingDelete)}
+  open={Boolean(list.pendingDelete)}
   title={$t('Delete this memo?')}
 />
 
 <style>
+  .notes-page {
+    max-width: 860px;
+  }
+
   .tag-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px;
-    margin-bottom: 4px;
+    margin-bottom: 6px;
     min-width: 0;
   }
 
@@ -526,33 +332,59 @@
     font-family: var(--font-mono);
     flex-shrink: 0;
     max-width: min(160px, 100%);
+    border: 1px solid transparent;
+  }
+
+  .tag-toolbar :global([data-slot='toggle-group-item'][data-state='on']) {
+    background: var(--card);
+    color: var(--primary);
+    border-color: var(--border);
+    box-shadow: var(--card-shadow);
   }
 
   @media (max-width: 767px) {
-    .notes-page :global(#note-composer-input) {
-      font-size: 14px;
-      line-height: 22px;
-    }
-
     .tag-toolbar {
       margin-bottom: 8px;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+    }
+
+    .tag-toolbar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .tag-toolbar:global(.has-more) {
+      mask-image: linear-gradient(to right, black calc(100% - 24px), transparent);
     }
 
     .tag-toolbar :global(.tag-filter) {
-      row-gap: 16px;
+      flex: none;
+      max-width: none;
+      flex-wrap: nowrap;
     }
 
     .tag-toolbar :global([data-slot='toggle-group-item']) {
       position: relative;
+      min-width: 46px;
       height: 28px;
-      min-height: 28px;
+      margin-block: 4px;
+      padding-inline: 10px;
+      border-radius: 999px;
       font-size: 12px;
     }
 
     .tag-toolbar :global([data-slot='toggle-group-item'])::before {
       content: '';
       position: absolute;
-      inset: -8px 0;
+      inset: -5px -1px;
+    }
+
+    .tag-toolbar :global([data-slot='toggle-group-item'][data-state='on']) {
+      background: var(--accent);
+      border-color: transparent;
+      box-shadow: none;
     }
   }
 </style>

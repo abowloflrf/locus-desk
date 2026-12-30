@@ -168,9 +168,7 @@
     previewId = null;
     open = false;
     element.focus({ preventScroll: true });
-    const offset = window.matchMedia('(min-width: 768px) and (max-width: 1199px)').matches
-      ? 128
-      : 80;
+    const offset = 80;
     const top =
       element === titleElement
         ? 0
@@ -294,7 +292,7 @@
           variant="menu"
           aria-label={$t('Table of contents')}
           side="left"
-          align="start"
+          align="center"
           sideOffset={8}
           class="toc-popover max-h-[min(70dvh,36rem)] w-[min(20rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain"
           onOpenAutoFocus={focusCurrent}
@@ -318,13 +316,19 @@
     display: none;
   }
 
+  /* Zero-height sticky anchor at 50% keeps the ruler centered without clamping near the article bottom. */
   .reader-toc {
     position: sticky;
-    top: 96px;
+    top: 50%;
     grid-column: 2;
     grid-row: 1;
     align-self: start;
+    height: 0;
     min-width: 0;
+  }
+
+  .toc-peek {
+    transform: translateY(-50%);
   }
 
   .reader-toc :global(.toc-trigger) {
@@ -335,7 +339,7 @@
     padding: 8px 6px;
     border: 0;
     border-radius: var(--radius-md);
-    background: var(--background);
+    background: transparent;
     color: var(--muted-foreground);
     cursor: pointer;
     transition: background-color 160ms ease;
@@ -423,22 +427,19 @@
     font-weight: 650;
   }
 
-  @media (min-width: 768px) and (max-width: 1199px) {
-    .reader-toc {
-      top: 144px;
-    }
-  }
   @media (max-width: 767px) {
     .reader-toc {
       top: env(safe-area-inset-top, 0px);
       grid-column: 1;
       width: 100%;
+      height: auto;
       background: var(--background);
       z-index: 9;
     }
     .toc-peek {
       display: flex;
       justify-content: end;
+      transform: none;
     }
     .reader-toc :global(.toc-trigger) {
       width: auto;

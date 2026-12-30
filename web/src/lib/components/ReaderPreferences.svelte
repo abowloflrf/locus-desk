@@ -3,7 +3,6 @@
 
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
-  import TypeIcon from '@lucide/svelte/icons/type';
 
   import {
     defaultReaderPreferences,
@@ -83,7 +82,7 @@
     class={buttonVariants({ size: 'icon', variant: 'ghost' })}
     title={$t('Reading preferences')}
   >
-    <TypeIcon />
+    <span class="reader-type" aria-hidden="true">Aa</span>
   </Popover.Trigger>
   <Popover.Content
     {align}
@@ -118,7 +117,7 @@
                 class="w-full min-w-0 justify-between"
               >
                 <span id="reader-font-value" class="truncate"
-                  >{selectedFont.value === 'system' ? $t('System') : selectedFont.label}</span
+                  >{selectedFont.value === 'system' ? $t('System font') : selectedFont.label}</span
                 >
                 <ChevronDown data-icon="inline-end" />
               </Button>
@@ -134,11 +133,11 @@
                 <DropdownMenu.RadioItem
                   value={option.value}
                   aria-label={$t('{font} typeface', {
-                    font: option.value === 'system' ? $t('System') : option.label,
+                    font: option.value === 'system' ? $t('System font') : option.label,
                   })}
                 >
                   <span style:font-family={option.family}
-                    >{option.value === 'system' ? $t('System') : option.label}</span
+                    >{option.value === 'system' ? $t('System font') : option.label}</span
                   >
                 </DropdownMenu.RadioItem>
               {/each}
@@ -250,3 +249,12 @@
     </Field.Group>
   </Popover.Content>
 </Popover.Root>
+
+<style>
+  .reader-type {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-weight: 550;
+    letter-spacing: -0.04em;
+  }
+</style>

@@ -12,7 +12,7 @@
   const { t } = getLocale();
 </script>
 
-<div class="mt-4 flex flex-wrap items-center gap-2">
+<div class="model-actions">
   <Button type="submit" disabled={busy || testing || !dirty}
     >{#if busy}<Spinner data-icon="inline-start" />{/if}{busy
       ? $t('Saving…')
@@ -28,10 +28,36 @@
       ? $t('Testing…')
       : $t('Test connection')}
   </Button>
-  <span class="text-xs text-muted-foreground" aria-live="polite"
-    >{dirty ? $t('Unsaved changes') : ''}</span
-  >
+  <span class="changes" aria-live="polite">{dirty ? $t('Unsaved changes') : ''}</span>
 </div>
 <p class="mt-2 text-xs leading-5 text-muted-foreground">
   {$t('Testing may use API credit and does not save changes.')}</p
 >
+
+<style>
+  .model-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    padding-top: 16px;
+    margin-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  .changes {
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .changes:empty {
+    display: none;
+  }
+  @media (max-width: 480px) {
+    .model-actions :global(button) {
+      flex: 1 1 auto;
+      min-height: 40px;
+    }
+    .changes {
+      width: 100%;
+    }
+  }
+</style>

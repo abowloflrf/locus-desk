@@ -1,3 +1,4 @@
+import { deferred } from '../../test/deferred';
 import { mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -183,6 +184,19 @@ describe('CommandPalette', () => {
     }
   });
 
+  it('keeps navigation matches out of the quick actions group', async () => {
+    const { component } = await mountPalette();
+    try {
+      await type(dialogInput()!, 'library');
+      await vi.waitFor(() => expect(listNotes).toHaveBeenCalled());
+      const navigation = document.querySelector('section[aria-label="Go to"]');
+      expect(navigation?.querySelector('a')?.textContent).toContain('Library');
+      expect(document.querySelector('section[aria-label="Quick actions"] a')).toBeNull();
+    } finally {
+      await unmount(component);
+    }
+  });
+
   it('searches across memos, tasks, and library, opens first result with Enter, and re-searches with Cmd+Enter', async () => {
     vi.mocked(listTasks).mockResolvedValue(taskPage);
     vi.mocked(listLibraryItems).mockResolvedValue(libraryPage);
@@ -252,6 +266,31 @@ describe('CommandPalette', () => {
       await vi.waitFor(() => expect(dialogInput()).toBeNull());
     } finally {
       await unmount(component);
+    }
+  });
+
+  it('aborts superseded searches immediately and cancels all sources on unmount', async () => {
+    const pending = deferred<typeof notePage>();
+    vi.mocked(listNotes).mockReturnValue(pending.promise);
+    const { component } = await mountPalette();
+    const input = dialogInput()!;
+    const submit = () =>
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    try {
+      await type(input, 'first');
+      submit();
+      const first = vi.mocked(listNotes).mock.calls[0][1]!;
+      expect(first.aborted).toBe(false);
+      await type(input, 'second');
+      expect(first.aborted).toBe(true);
+      submit();
+      expect(listNotes).toHaveBeenCalledTimes(2);
+    } finally {
+      await unmount(component);
+      pending.resolve(notePage);
+    }
+    for (const source of [listNotes, listTasks, listLibraryItems]) {
+      expect(vi.mocked(source).mock.calls.at(-1)?.[1]?.aborted).toBe(true);
     }
   });
 

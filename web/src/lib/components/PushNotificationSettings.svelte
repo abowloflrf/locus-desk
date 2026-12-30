@@ -216,7 +216,9 @@
 </script>
 
 <Field.Field class="sm:grid sm:grid-cols-[1fr_auto] sm:items-center sm:gap-x-6">
-  <Field.Title id="push-notifications-label">{$t('Push notifications')}</Field.Title>
+  <Field.Title class="font-semibold" id="push-notifications-label"
+    >{$t('Push notifications')}</Field.Title
+  >
   {#if support === 'supported' && !loading}
     <div class="flex flex-wrap items-center gap-2 sm:col-start-2 sm:row-span-2 sm:row-start-1">
       {#if deviceSubscribed}

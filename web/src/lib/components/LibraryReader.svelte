@@ -6,6 +6,7 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import BookOpenCheck from '@lucide/svelte/icons/book-open-check';
   import Check from '@lucide/svelte/icons/check';
+  import Pencil from '@lucide/svelte/icons/pencil';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Languages from '@lucide/svelte/icons/languages';
@@ -18,9 +19,8 @@
   import X from '@lucide/svelte/icons/x';
   import { onMount, tick, untrack } from 'svelte';
 
-  import { ApiClientError } from '../api/client';
+  import { createReaderTranslationSession } from '../reader-translation-session.svelte';
   import { getLibraryContent } from '../api/library';
-  import { getTranslations, translateSegment, type TranslationManifest } from '../api/translations';
   import type { LibraryContentResponse, LibraryItem } from '../api/types';
   import { highlightLibraryHtml, librarySourceUrl, sanitizeLibraryHtml } from '../library-content';
   import { pathForLibraryItem } from '../routes';
@@ -31,18 +31,6 @@
     saveReaderPreferences,
     type ReaderPreferences,
   } from '../reader-preferences';
-  import {
-    canRenderTranslation,
-    captureReaderAnchor,
-    findUniqueSegmentElements,
-    ReaderTranslationView,
-    restoreReaderAnchor,
-  } from '../reader-translation';
-  import {
-    createEmptyTranslationSnapshot,
-    TranslationScheduler,
-    type TranslationSchedulerSnapshot,
-  } from '../translation-scheduler';
   import { copyTextToClipboard, dedupeStatusAnnouncement } from '../utils/clipboard';
   import { formatNoteTimestamp } from '../utils/date';
   import { createReaderOutline } from '../reader-outline';
@@ -64,6 +52,7 @@
     item,
     onBack,
     onAcceptRefresh,
+    onEdit,
     onDelete,
     onDiscardRefresh,
     onExpand,
@@ -79,6 +68,7 @@
     item: LibraryItem;
     onBack: () => void | Promise<void>;
     onAcceptRefresh?: (item: LibraryItem) => void | Promise<void>;
+    onEdit?: (item: LibraryItem) => void;
     onDelete?: (item: LibraryItem) => void | Promise<void>;
     onDiscardRefresh?: (item: LibraryItem) => void | Promise<void>;
     onExpand?: () => void | Promise<void>;
@@ -109,25 +99,12 @@
   let scrollDelta = 0;
   let keyboardInteraction = false;
   let toolbarKeyboardFocus = false;
-  let translationEnabled = $state(false);
-  let translationManifest = $state<TranslationManifest | null>(null);
-  let translationSnapshot = $state<TranslationSchedulerSnapshot>(createEmptyTranslationSnapshot());
-  let translationUnconfigured = $state(false);
-  let translationLoadError = $state<string | null>(null);
-  let translationSessionId = 0;
-  let translationController: AbortController | null = null;
-  let translationScheduler: TranslationScheduler | null = null;
-  let translationArticleUid = '';
-  let translationConflictReloaded = false;
   let programmaticScrollTarget: number | null = null;
   let programmaticScrollAt = 0;
   let copyResult = $state<'success' | 'error' | null>(null);
   let copyStatus = $state('');
   let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
   let copyAttempt = 0;
-  const sessionTranslations = new Map<string, string>();
-  const translationView = new ReaderTranslationView();
-
   const sourceUrl = $derived(librarySourceUrl(item));
   const sanitizedHtml = $derived(
     content ? sanitizeLibraryHtml(content.safeHtml, sourceUrl ?? item.originalUrl) : '',
@@ -140,21 +117,48 @@
   const showOutline = $derived(
     !loading && !loadError && item.processingStatus === 'READY' && outline.headings.length > 1,
   );
+  const translation = createReaderTranslationSession({
+    get item() {
+      return item;
+    },
+    get language() {
+      return readerPreferences.translationLanguage;
+    },
+    get version() {
+      return loading ? undefined : content?.contentVersion;
+    },
+    get html() {
+      return outline.html;
+    },
+    get article() {
+      return readerArticle;
+    },
+    get scrollElement() {
+      return readerScrollElement;
+    },
+    reloadContent: loadContent,
+    onScrollRestore(targetTop) {
+      programmaticScrollTarget = targetTop;
+      programmaticScrollAt = performance.now();
+      lastScrollTop = targetTop;
+      scrollDelta = 0;
+    },
+  });
   const translationProgressCount = $derived(
-    translationEnabled && !translationUnconfigured && !translationSnapshot.paused
-      ? translationSnapshot.pendingCount
+    translation.enabled && !translation.unconfigured && !translation.snapshot.paused
+      ? translation.snapshot.pendingCount
       : 0,
   );
   const translationStatusAnnouncement = $derived.by(() => {
-    if (!translationEnabled) return '';
-    if (translationUnconfigured) return $t('Translation model not configured');
-    if (translationLoadError) return translationLoadError;
-    if (translationSnapshot.paused) return $t('Translation paused');
-    if (translationSnapshot.pendingCount > 0) {
-      return $t('Translating · {count} remaining', { count: translationSnapshot.pendingCount });
+    if (!translation.enabled) return '';
+    if (translation.unconfigured) return $t('Translation model not configured');
+    if (translation.error) return translation.error;
+    if (translation.snapshot.paused) return $t('Translation paused');
+    if (translation.snapshot.pendingCount > 0) {
+      return $t('Translating · {count} remaining', { count: translation.snapshot.pendingCount });
     }
-    if (translationSnapshot.failedCount > 0) return $t('Translation failed');
-    if (translationManifest) return $t('Translation complete.');
+    if (translation.snapshot.failedCount > 0) return $t('Translation failed');
+    if (translation.ready) return $t('Translation complete.');
     return '';
   });
 
@@ -176,60 +180,8 @@
   const plainText = $derived(content?.plainText.trim() ?? '');
 
   $effect(() => {
-    const uid = item.uid;
-    if (translationArticleUid === uid) return;
-    untrack(() => {
-      translationArticleUid = uid;
-      sessionTranslations.clear();
-      translationView.clear(readerArticle ?? null);
-      clearCopyFeedback();
-    });
-  });
-
-  $effect(() => {
-    const enabled = translationEnabled;
-    const uid = item.uid;
-    const targetLanguage = readerPreferences.translationLanguage;
-    const contentVersion = content?.contentVersion;
-    const ready =
-      item.processingStatus === 'READY' &&
-      item.contentAvailable &&
-      !loading &&
-      contentVersion !== undefined &&
-      contentVersion >= item.contentVersion;
-
-    if (!enabled || !ready) {
-      untrack(clearTranslationSession);
-      return;
-    }
-
-    untrack(() => {
-      void startTranslationSession(uid, contentVersion, targetLanguage);
-    });
-    return () => {
-      untrack(clearTranslationSession);
-    };
-  });
-
-  $effect(() => {
-    const html = outline.html;
-    const enabled = translationEnabled;
-    const manifest = translationManifest;
-    const article = readerArticle;
-    if (!html || !enabled || !manifest || !article) return;
-
-    let active = true;
-    void tick().then(() => {
-      if (!active) return;
-      untrack(() => {
-        if (!translationEnabled || !translationManifest || !readerArticle) return;
-        translationScheduler?.rebind();
-        syncTranslations();
-      });
-    });
-    return () => {
-      active = false;
-    };
+    item.uid;
+    untrack(clearCopyFeedback);
   });
 
   onMount(() => {
@@ -249,12 +201,6 @@
       contentRequestId += 1;
       contentController?.abort();
       contentController = null;
-      translationSessionId += 1;
-      translationController?.abort();
-      translationController = null;
-      translationScheduler?.stop();
-      translationScheduler = null;
-      translationView.clear();
       clearCopyFeedback();
     };
   });
@@ -307,7 +253,7 @@
       event.defaultPrevented ||
       event.key !== 'Escape' ||
       document.querySelector(
-        'dialog[open], [data-slot="popover-content"], [data-slot="sheet-content"]',
+        'dialog[open], [data-slot="dialog-content"], [data-slot="popover-content"], [data-slot="sheet-content"]',
       )
     ) {
       return;
@@ -400,10 +346,6 @@
     return cause instanceof DOMException && cause.name === 'AbortError';
   }
 
-  function toggleTranslation(): void {
-    translationEnabled = !translationEnabled;
-  }
-
   function clearCopyFeedback(): void {
     copyAttempt += 1;
     if (copyResetTimer) {
@@ -430,182 +372,6 @@
       copyStatus = '';
       copyResetTimer = null;
     }, 2000);
-  }
-
-  function clearTranslationDom(segments = translationManifest?.segments): void {
-    if (!readerArticle) return;
-    const anchor = captureReaderAnchor(readerArticle, readerScrollElement, segments);
-    translationView.clear(readerArticle);
-    restoreTranslationAnchor(anchor);
-  }
-
-  function clearTranslationSession(): void {
-    translationSessionId += 1;
-    translationController?.abort();
-    translationController = null;
-    translationScheduler?.stop();
-    translationScheduler = null;
-    clearTranslationDom();
-    translationManifest = null;
-    translationSnapshot = createEmptyTranslationSnapshot();
-    translationUnconfigured = false;
-    translationLoadError = null;
-  }
-
-  function restoreTranslationAnchor(anchor: ReturnType<typeof captureReaderAnchor>): void {
-    restoreReaderAnchor(anchor, readerScrollElement, (targetTop) => {
-      programmaticScrollTarget = targetTop;
-      programmaticScrollAt = performance.now();
-      lastScrollTop = targetTop;
-      scrollDelta = 0;
-    });
-  }
-
-  function syncTranslations(): void {
-    const article = readerArticle;
-    if (!article) return;
-    if (!translationEnabled || !translationManifest) {
-      clearTranslationDom();
-      return;
-    }
-
-    const anchor = captureReaderAnchor(article, readerScrollElement, translationManifest.segments);
-    translationView.sync({
-      root: article,
-      manifest: translationManifest,
-      tasks: translationSnapshot.tasks,
-      labels: {
-        failed: $t('Translation failed'),
-        translating: $t('Translating…'),
-      },
-    });
-    restoreTranslationAnchor(anchor);
-  }
-
-  async function startTranslationSession(
-    uid: string,
-    contentVersion: number,
-    targetLanguage: string,
-    afterConflict = false,
-  ): Promise<void> {
-    const sessionId = ++translationSessionId;
-    translationController?.abort();
-    const controller = new AbortController();
-    translationController = controller;
-    translationConflictReloaded = afterConflict;
-    translationScheduler?.stop();
-    translationScheduler = null;
-    clearTranslationDom();
-    translationManifest = null;
-    translationUnconfigured = false;
-    translationLoadError = null;
-    translationSnapshot = createEmptyTranslationSnapshot();
-
-    try {
-      const manifest = await getTranslations(uid, targetLanguage, controller.signal);
-      if (!isCurrentTranslationSession(sessionId, controller)) return;
-      if (manifest.contentVersion !== contentVersion) {
-        await loadContent();
-        return;
-      }
-      installTranslationSession(manifest, uid, sessionId, controller);
-    } catch (cause) {
-      if (isAbortError(cause) || !isCurrentTranslationSession(sessionId, controller)) return;
-      if (isApiStatus(cause, 422)) {
-        translationManifest = null;
-        translationUnconfigured = true;
-        return;
-      }
-      if (isApiStatus(cause, 409)) {
-        await reloadTranslationAfterConflict();
-        return;
-      }
-      translationLoadError = $t.error(cause, 'Unable to load translations.');
-    }
-  }
-
-  async function reloadTranslationAfterConflict(): Promise<void> {
-    if (!translationEnabled || !content) return;
-    if (translationConflictReloaded) {
-      translationScheduler?.stop();
-      translationScheduler = null;
-      translationLoadError = $t('Unable to reload translations.');
-      return;
-    }
-    await startTranslationSession(
-      item.uid,
-      content.contentVersion,
-      readerPreferences.translationLanguage,
-      true,
-    );
-  }
-
-  function installTranslationSession(
-    manifest: TranslationManifest,
-    uid: string,
-    sessionId: number,
-    controller: AbortController,
-  ): void {
-    if (!isCurrentTranslationSession(sessionId, controller)) return;
-    translationManifest = manifest;
-    translationUnconfigured = false;
-    translationLoadError = null;
-    translationScheduler = new TranslationScheduler({
-      manifest,
-      getRoot: () => readerArticle ?? null,
-      scrollElement: readerScrollElement,
-      translate: (input, signal) => translateSegment(uid, input, signal),
-      sessionCache: sessionTranslations,
-      validateTranslation: (translation, segmentId) => {
-        if (!readerArticle) return false;
-        const element = findUniqueSegmentElements(readerArticle, manifest.segments).get(segmentId);
-        return element ? canRenderTranslation(translation, element) : false;
-      },
-      onChange: (snapshot) => {
-        if (sessionId !== translationSessionId) return;
-        translationSnapshot = snapshot;
-        for (const task of Object.values(snapshot.tasks)) {
-          if (task.status === 'done' && task.translation !== null) {
-            sessionTranslations.set(task.cacheKey, task.translation);
-          }
-        }
-        syncTranslations();
-      },
-      onConflict: () => {
-        if (sessionId !== translationSessionId) return;
-        void reloadTranslationAfterConflict();
-      },
-    });
-    translationScheduler.start();
-    syncTranslations();
-  }
-
-  function retryTranslationLoad(): void {
-    if (!translationEnabled || !content) return;
-    void startTranslationSession(
-      item.uid,
-      content.contentVersion,
-      readerPreferences.translationLanguage,
-    );
-  }
-
-  function isCurrentTranslationSession(
-    sessionId: number,
-    controller: AbortController | null,
-  ): boolean {
-    return (
-      sessionId === translationSessionId &&
-      controller !== null &&
-      translationController === controller &&
-      !controller.signal.aborted
-    );
-  }
-
-  function isApiStatus(cause: unknown, status: number): boolean {
-    return (
-      (cause instanceof ApiClientError && cause.status === status) ||
-      (typeof cause === 'object' && cause !== null && 'status' in cause && cause.status === status)
-    );
   }
 </script>
 
@@ -647,15 +413,16 @@
       </Button>
     {/if}
 
+    <span class="toolbar-title">{displayTitle()}</span>
     <div class="reader-tools">
       {#if item.processingStatus === 'READY' && item.contentAvailable}
         <Button
           aria-label={$t('Translate')}
-          aria-pressed={translationEnabled}
-          onclick={toggleTranslation}
+          aria-pressed={translation.enabled}
+          onclick={translation.toggle}
           size={mode === 'preview' ? 'default' : 'icon'}
           title={translationProgressCount > 0 ? translationStatusAnnouncement : $t('Translate')}
-          variant={translationEnabled ? 'secondary' : 'ghost'}
+          variant={translation.enabled ? 'secondary' : 'ghost'}
         >
           {#if translationProgressCount > 0}<Spinner />{:else}<Languages />{/if}
           {#if mode === 'preview'}<span class="reader-action-label">{$t('Translate')}</span>{/if}
@@ -703,6 +470,11 @@
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="end" class="w-48">
             <DropdownMenu.Group>
+              {#if onEdit}
+                <DropdownMenu.Item disabled={busy} onclick={() => onEdit?.(item)}>
+                  <Pencil />{$t('Edit article')}
+                </DropdownMenu.Item>
+              {/if}
               <DropdownMenu.Item>
                 {#snippet child({ props })}
                   <a
@@ -881,7 +653,7 @@
           {/if}
         </Alert.Root>
       {/if}
-      {#if translationEnabled && translationUnconfigured}
+      {#if translation.enabled && translation.unconfigured}
         <Alert.Root>
           <TriangleAlert />
           <Alert.Title>{$t('Translation model not configured')}</Alert.Title>
@@ -894,32 +666,30 @@
             <Button href="/settings" size="sm" variant="secondary">{$t('Settings')}</Button>
           </div>
         </Alert.Root>
-      {:else if translationEnabled && translationLoadError}
+      {:else if translation.enabled && translation.error}
         <Alert.Root variant="destructive">
           <TriangleAlert />
           <Alert.Title>{$t('Unable to load translations')}</Alert.Title>
-          <Alert.Description>{translationLoadError}</Alert.Description>
+          <Alert.Description>{translation.error}</Alert.Description>
           <div class="refresh-review-actions">
-            <Button onclick={retryTranslationLoad} size="sm" variant="secondary"
-              >{$t('Retry')}</Button
-            >
+            <Button onclick={translation.retry} size="sm" variant="secondary">{$t('Retry')}</Button>
           </div>
         </Alert.Root>
-      {:else if translationEnabled && translationSnapshot.paused}
+      {:else if translation.enabled && translation.snapshot.paused}
         <Alert.Root variant="destructive">
           <TriangleAlert />
           <Alert.Title>{$t('Translation paused')}</Alert.Title>
           <Alert.Description>
             {$t.detail(
-              translationSnapshot.pauseMessage ?? '',
+              translation.snapshot.pauseMessage ?? '',
               $t('Translation will resume when the service is available again.'),
             )}
           </Alert.Description>
           <div class="refresh-review-actions">
-            {#if translationSnapshot.pauseReason === 'config'}
+            {#if translation.snapshot.pauseReason === 'config'}
               <Button href="/settings" size="sm" variant="secondary">{$t('Settings')}</Button>
             {/if}
-            <Button onclick={() => translationScheduler?.resume()} size="sm" variant="outline">
+            <Button onclick={translation.resume} size="sm" variant="outline">
               {$t('Retry')}
             </Button>
           </div>
@@ -1022,6 +792,39 @@
 </section>
 
 <style>
+  .toolbar-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+  }
+
+  @container (max-width: 560px) {
+    .reader-toolbar .toolbar-title,
+    .reader-toolbar .reader-back-label,
+    .reader-toolbar .reader-action-label {
+      display: none;
+    }
+
+    .reader-toolbar {
+      flex-wrap: nowrap;
+      gap: 2px;
+    }
+
+    .reader-toolbar :global(.reader-back) {
+      padding-inline: 6px;
+    }
+
+    .reader-toolbar .reader-tools,
+    .reader-toolbar .reader-actions {
+      gap: 2px;
+    }
+  }
+
   .library-reader {
     --reader-font-sans: var(--font-sans);
     --reader-font-mono: var(--font-mono);
@@ -1029,12 +832,14 @@
     --prose-block-gap: 1.45em;
     --reader-font-size: 18px;
     --reader-line-height: 1.82;
-    --reader-column-width: 800px;
+    --reader-column-width: 680px;
     --reader-gutter: 32px;
     container-type: inline-size;
+    display: flex;
+    flex-direction: column;
     width: 100%;
-    min-height: 100%;
-    padding: 24px var(--reader-gutter) 88px;
+    min-height: var(--app-height, 100dvh);
+    padding: 0 var(--reader-gutter) 88px;
     animation: reader-enter 180ms ease both;
   }
 
@@ -1055,7 +860,7 @@
   }
 
   .library-reader[data-reader-width='narrow'] {
-    --reader-column-width: 680px;
+    --reader-column-width: 600px;
   }
 
   .library-reader[data-reader-width='wide'] {
@@ -1067,12 +872,13 @@
     top: 0;
     z-index: 10;
     display: flex;
+    flex: none;
     width: min(100%, 1040px);
-    min-height: 36px;
-    gap: 10px;
+    min-height: 44px;
+    gap: 6px;
     align-items: center;
     justify-content: space-between;
-    margin: 0 auto 32px;
+    margin: 0 auto 30px;
     background: var(--background);
     transition:
       opacity 160ms ease,
@@ -1146,7 +952,7 @@
   }
 
   @media (min-width: 768px) {
-    @container (min-width: 540px) {
+    @container (min-width: 690px) {
       .library-reader.preview .reader-action-label {
         display: inline;
       }
@@ -1172,6 +978,10 @@
     transition: width 180ms ease;
   }
 
+  .reader-layout {
+    flex: 1;
+  }
+
   .reader-layout.has-outline {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 32px;
@@ -1192,13 +1002,13 @@
 
   .library-reader.preview {
     --reader-gutter: 28px;
-    min-height: 0;
+    min-height: 100%;
     padding: 0 var(--reader-gutter) 64px;
   }
 
   .library-reader.preview .reader-toolbar {
     width: calc(100% + 2 * var(--reader-gutter));
-    padding: 12px calc(var(--reader-gutter) - 8px);
+    padding: 4px 10px;
     margin: 0 calc(-1 * var(--reader-gutter)) 30px;
     background: var(--card);
     border-bottom: 1px solid var(--border);
@@ -1481,8 +1291,6 @@
 
     .reader-toolbar {
       top: env(safe-area-inset-top);
-      flex-wrap: wrap;
-      gap: 8px;
       margin-bottom: 34px;
     }
 
@@ -1531,8 +1339,8 @@
   }
 
   @media (min-width: 768px) and (max-width: 1199px) {
-    .library-reader:not(.preview) .reader-toolbar {
-      top: calc(56px + env(safe-area-inset-top));
+    .library-reader.preview {
+      --reader-gutter: 20px;
     }
   }
 

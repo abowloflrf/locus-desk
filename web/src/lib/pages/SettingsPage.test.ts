@@ -195,3 +195,55 @@ it('tests unsaved values, allows retry, and clears results when edited', async (
     await unmount(component);
   }
 });
+
+it('scrolls the active tab into view and exposes sign out in General settings', async () => {
+  vi.mocked(getAiSettings).mockResolvedValue({
+    baseUrl: 'https://models.example/v1',
+    model: 'saved',
+    hasApiKey: false,
+    autoSummarize: false,
+  });
+  const onLogout = vi.fn();
+  const scrollIntoView = vi.fn();
+  const originalScrollIntoView = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scrollIntoView;
+  const component = mount(SettingsPage, {
+    target: document.body,
+    props: {
+      onLogout,
+      session: {
+        user: { uid: 'user-1', username: 'owner' },
+        workspace: {
+          uid: 'workspace-1',
+          name: 'Personal',
+          role: 'OWNER',
+          timezone: 'Asia/Singapore',
+          today: '2026-08-23',
+        },
+      },
+    },
+  });
+  try {
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Signed in as owner.'));
+    const tabs = document.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    tabs[3].click();
+    await tick();
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: 'nearest',
+      inline: 'nearest',
+      container: 'nearest',
+    });
+
+    tabs[0].click();
+    await tick();
+    const signOutButton = [...document.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('Sign out'),
+    )!;
+    signOutButton.click();
+    await tick();
+    expect(onLogout).toHaveBeenCalledTimes(1);
+  } finally {
+    Element.prototype.scrollIntoView = originalScrollIntoView;
+    await unmount(component);
+  }
+});

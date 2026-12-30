@@ -21,7 +21,7 @@
   let loading = $state(true);
   let loaded = $state(false);
   let generating = $state(false);
-  let expanded = $state(true);
+  let expanded = $state(false);
   let error = $state('');
   let status = $state('');
   let revealProgress = $state<number | null>(null);
@@ -72,7 +72,10 @@
       summary = await getArticleSummary(uid, controller.signal);
       loaded = true;
     } catch (cause) {
-      if (!controller.signal.aborted) error = $t.error(cause, 'Unable to load the AI summary.');
+      if (!controller.signal.aborted) {
+        error = $t.error(cause, 'Unable to load the AI summary.');
+        expanded = true;
+      }
     } finally {
       loading = false;
     }
@@ -81,6 +84,7 @@
   async function generate() {
     if (generating || revealing || !loaded) return;
     generating = true;
+    expanded = true;
     error = '';
     status = '';
     try {
@@ -109,72 +113,71 @@
   </aside>
 {:else}
   <aside class="ai-summary" aria-labelledby={`${id}-title`}>
-    <div class="summary-header">
-      <div class="summary-label">
-        <Sparkles size={16} aria-hidden="true" />
-        <h2 id={`${id}-title`}>{$t('AI summary')}</h2>
-        {#if summary}<span class="summary-language" lang={summary.language}
-            >{summary.language === 'zh-CN' ? '简体中文' : 'English'}</span
-          >{/if}
-      </div>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={expanded ? $t('Collapse AI summary') : $t('Expand AI summary')}
-        aria-expanded={expanded}
-        aria-controls={`${id}-body`}
-        onclick={() => (expanded = !expanded)}
+    <details class="summary-disclosure" bind:open={expanded}>
+      <summary
+        class="summary-header"
+        title={expanded ? $t('Collapse AI summary') : $t('Expand AI summary')}
       >
-        {#if expanded}<ChevronUp />{:else}<ChevronDown />{/if}
-      </Button>
-    </div>
-    <div id={`${id}-body`} hidden={!expanded}>
-      <p class="summary-description"
-        >{$t('AI-generated overview · separate from the original article')}</p
-      >
-      {#if summary}
-        {#if summary.contentVersion !== contentVersion}
-          <StatusMessage tone="warning"
-            >{$t(
-              'The article has changed. Regenerate to summarize the current version.',
-            )}</StatusMessage
-          >
-        {/if}
-        <div class="summary-text" lang={summary.language}>
-          <div class="summary-markdown" aria-hidden={revealing ? 'true' : undefined}>
-            {@html visibleHtml}
-          </div>
-          {#if revealing}<div class="sr-only select-none">{@html rendered.html}</div>{/if}
+        <div class="summary-label">
+          <Sparkles size={16} aria-hidden="true" />
+          <h2 id={`${id}-title`}>{$t('AI summary')}</h2>
+          {#if summary}<span class="summary-language" lang={summary.language}
+              >{summary.language === 'zh-CN' ? '简体中文' : 'English'}</span
+            >{/if}
         </div>
-      {:else if !loading && loaded}
-        <p class="summary-description">
-          {$t('Generate a summary in your Settings language. Runs only when you click.')}
-        </p>
-      {/if}
-      {#if loading}<p role="status" class="summary-progress"><Spinner /> {$t('Loading summary…')}</p
-        >{/if}
-      {#if error}<StatusMessage tone="error">{error}</StatusMessage>{/if}
-      {#if !loading && !loaded}<Button
-          variant="outline"
-          size="sm"
-          class="mt-2.5"
-          onclick={() => void load()}>{$t('Retry summary')}</Button
-        >{/if}
-      {#if loaded}
-        <Button
-          variant="outline"
-          size="sm"
-          class="mt-2.5"
-          disabled={generating || revealing}
-          onclick={() => void generate()}
+        <span class="summary-chevron" aria-hidden="true">
+          {#if expanded}<ChevronUp size={16} />{:else}<ChevronDown size={16} />{/if}
+        </span>
+      </summary>
+      <div id={`${id}-body`} class="summary-body">
+        <p class="summary-description"
+          >{$t('AI-generated overview · separate from the original article')}</p
         >
-          {#if generating}<Spinner data-icon="inline-start" />{:else if summary}<RefreshCw
-              data-icon="inline-start"
-            />{:else}<Sparkles data-icon="inline-start" />{/if}
-          {generating ? $t('Generating…') : summary ? $t('Regenerate') : $t('Generate summary')}
-        </Button>
-      {/if}
-    </div>
+        {#if summary}
+          {#if summary.contentVersion !== contentVersion}
+            <StatusMessage tone="warning"
+              >{$t(
+                'The article has changed. Regenerate to summarize the current version.',
+              )}</StatusMessage
+            >
+          {/if}
+          <div class="summary-text" lang={summary.language}>
+            <div class="summary-markdown" aria-hidden={revealing ? 'true' : undefined}>
+              {@html visibleHtml}
+            </div>
+            {#if revealing}<div class="sr-only select-none">{@html rendered.html}</div>{/if}
+          </div>
+        {:else if !loading && loaded}
+          <p class="summary-description">
+            {$t('Generate a summary in your Settings language. Runs only when you click.')}
+          </p>
+        {/if}
+        {#if loading}<p role="status" class="summary-progress"
+            ><Spinner /> {$t('Loading summary…')}</p
+          >{/if}
+        {#if error}<StatusMessage tone="error">{error}</StatusMessage>{/if}
+        {#if !loading && !loaded}<Button
+            variant="outline"
+            size="sm"
+            class="mt-2.5"
+            onclick={() => void load()}>{$t('Retry summary')}</Button
+          >{/if}
+        {#if loaded}
+          <Button
+            variant="outline"
+            size="sm"
+            class="mt-2.5"
+            disabled={generating || revealing}
+            onclick={() => void generate()}
+          >
+            {#if generating}<Spinner data-icon="inline-start" />{:else if summary}<RefreshCw
+                data-icon="inline-start"
+              />{:else}<Sparkles data-icon="inline-start" />{/if}
+            {generating ? $t('Generating…') : summary ? $t('Regenerate') : $t('Generate summary')}
+          </Button>
+        {/if}
+      </div>
+    </details>
     <span role="status" class="sr-only">{generating ? $t('Generating AI summary…') : status}</span>
   </aside>
 {/if}
@@ -182,7 +185,6 @@
 <style>
   .ai-summary {
     margin-bottom: 20px;
-    padding: 12px 14px;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     background: var(--muted);
@@ -191,6 +193,7 @@
   }
   .ai-summary-compact {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
@@ -208,6 +211,34 @@
   }
   .summary-header {
     justify-content: space-between;
+    padding: 10px 14px;
+    border-radius: var(--radius-lg);
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+  }
+  .summary-header::-webkit-details-marker {
+    display: none;
+  }
+  .summary-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    flex: none;
+    border-radius: var(--radius-md);
+    color: var(--muted-foreground);
+    transition:
+      background-color 150ms ease,
+      color 150ms ease;
+  }
+  .summary-header:hover .summary-chevron {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+  .summary-body {
+    padding: 0 14px 12px;
   }
   .summary-label {
     flex-wrap: wrap;
@@ -218,7 +249,7 @@
     font-weight: 600;
   }
   .summary-language {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--muted-foreground);
   }
   .summary-description {
@@ -228,9 +259,9 @@
     line-height: 1.7;
   }
   .summary-text {
-    margin: 16px 0 0;
+    margin: 14px 0 0;
     font-size: 14px;
-    line-height: 1.8;
+    line-height: 1.78;
     overflow-wrap: anywhere;
   }
   .summary-markdown :global(p) {
@@ -277,8 +308,11 @@
     margin-top: 12px;
   }
   @media (max-width: 767px) {
-    .ai-summary {
-      padding: 10px 12px;
+    .summary-header {
+      padding: 8px 12px;
+    }
+    .summary-body {
+      padding: 0 12px 10px;
     }
     .ai-summary-compact {
       padding: 4px 0 10px;

@@ -2,6 +2,7 @@
   import { getLocale } from '$lib/locale';
 
   import Archive from '@lucide/svelte/icons/archive';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Maximize from '@lucide/svelte/icons/maximize';
@@ -52,6 +53,8 @@
     onTag?: (tag: string) => void;
   } = $props();
 
+  let tagsExpanded = $state(false);
+  const visibleTags = $derived(tagsExpanded ? note.tags : note.tags.slice(0, 3));
   const previewHeight = 240;
   let readerOpen = $state(false);
   let readerContent = $state<HTMLDivElement | null>(null);
@@ -134,10 +137,139 @@
   style:min-height={editing ? `${editMinHeight}px` : undefined}
   tabindex="-1"
 >
-  <div class="note-meta">
-    <time datetime={note.createdAt}>{formatNoteTimestamp(note.createdAt, timeZone, $language)}</time
-    >
-  </div>
+  <header class="note-header">
+    <div class="note-meta">
+      {#if note.pinned}<Pin size={13} aria-label={$t('Pinned')} />{/if}
+      <time datetime={note.createdAt}
+        >{formatNoteTimestamp(note.createdAt, timeZone, $language)}</time
+      >
+    </div>
+    {#if !editing}
+      <div aria-label={$t('Memo actions')} class="note-actions list-action-group">
+        {#if mode === 'active'}
+          <Button
+            aria-label={note.pinned ? $t('Unpin') : $t('Pin')}
+            class={note.pinned ? 'hidden text-primary md:inline-flex' : 'hidden md:inline-flex'}
+            disabled={busy}
+            onclick={() => void handlePin()}
+            size="icon-sm"
+            title={note.pinned ? $t('Unpin') : $t('Pin')}
+            variant="ghost"
+          >
+            <Pin aria-hidden="true" />
+          </Button>
+        {/if}
+        <Button
+          aria-label={$t('Edit')}
+          class="hidden md:inline-flex"
+          disabled={busy}
+          onclick={() => void beginEdit()}
+          size="icon-sm"
+          title={$t('Edit')}
+          variant="ghost"
+        >
+          <Pencil aria-hidden="true" />
+        </Button>
+        <DropdownMenu.Root onOpenChange={(open) => (actionsOpen = open)} open={actionsOpen}>
+          <DropdownMenu.Trigger disabled={busy}>
+            {#snippet child({ props })}
+              <Button
+                {...props}
+                aria-label={$t('More memo actions')}
+                bind:ref={moreButton}
+                size="icon-sm"
+                variant="ghost"
+              >
+                <Ellipsis />
+              </Button>
+            {/snippet}
+          </DropdownMenu.Trigger>
+          {#if actionsOpen}
+            <DropdownMenu.Content align="end" class="w-40" forceMount>
+              <DropdownMenu.Group>
+                <DropdownMenu.Item
+                  onclick={(event) => {
+                    if (!onOpenMemo || !isPlainLinkClick(event)) return;
+                    event.preventDefault();
+                    onOpenMemo(note.uid);
+                  }}
+                >
+                  {#snippet child({ props })}
+                    <a {...props} href={pathForMemo(note.uid)}>
+                      <Maximize aria-hidden="true" />
+                      {$t('Focus view')}
+                    </a>
+                  {/snippet}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  disabled={busy}
+                  onclick={(event) => {
+                    if (busy || !onOpenMemo || !isPlainLinkClick(event)) return;
+                    event.preventDefault();
+                    onOpenMemo(note.uid, 'edit');
+                  }}
+                >
+                  {#snippet child({ props })}
+                    <a {...props} href={busy ? undefined : pathForMemoEditor(note.uid)}>
+                      <SquarePen aria-hidden="true" />
+                      {$t('Focus edit')}
+                    </a>
+                  {/snippet}
+                </DropdownMenu.Item>
+                {#if mode === 'active'}
+                  <DropdownMenu.Item
+                    aria-label={note.pinned ? $t('Unpin memo') : $t('Pin memo')}
+                    disabled={busy}
+                    onclick={() => void handlePin()}
+                  >
+                    <Pin />
+                    {note.pinned ? $t('Unpin') : $t('Pin')}
+                  </DropdownMenu.Item>
+                {/if}
+                <DropdownMenu.Item
+                  aria-label={$t('Edit memo')}
+                  disabled={busy}
+                  onclick={() => void beginEdit()}
+                >
+                  <Pencil />
+                  {$t('Edit')}
+                </DropdownMenu.Item>
+                {#if mode === 'active'}
+                  <DropdownMenu.Item
+                    aria-label={$t('Archive memo')}
+                    disabled={busy}
+                    onclick={() => void handleArchive()}
+                  >
+                    <Archive />
+                    {$t('Archive')}
+                  </DropdownMenu.Item>
+                {:else}
+                  <DropdownMenu.Item
+                    aria-label={$t('Restore memo')}
+                    disabled={busy}
+                    onclick={() => void handleRestore()}
+                  >
+                    <RotateCcw />
+                    {$t('Restore')}
+                  </DropdownMenu.Item>
+                {/if}
+              </DropdownMenu.Group>
+              <DropdownMenu.Separator />
+              <DropdownMenu.Item
+                aria-label={$t('Delete memo')}
+                disabled={busy}
+                onclick={handleDelete}
+                variant="destructive"
+              >
+                <Trash2 />
+                {$t('Delete')}
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          {/if}
+        </DropdownMenu.Root>
+      </div>
+    {/if}
+  </header>
   <div class="note-body">
     {#if editing}
       <MemoEditor
@@ -159,21 +291,13 @@
           <MarkdownContent content={note.content} />
         </div>
       </div>
-      {#if overflowing}
-        <div class="memo-more">
-          <Button
-            class="memo-expand"
-            bind:ref={readerButton}
-            variant="ghost"
-            size="sm"
-            aria-haspopup="dialog"
-            onclick={() => (readerOpen = true)}>{$t('More')}</Button
-          >
-        </div>
-      {/if}
+    {/if}
+  </div>
+  {#if !editing && (overflowing || note.tags.length > 0 || savedDraft !== null)}
+    <footer class={['note-footer', { 'has-divider': !overflowing }]}>
       {#if note.tags.length > 0}
         <div aria-label={$t('Tags')} class="note-tags">
-          {#each note.tags as tag}
+          {#each visibleTags as tag}
             <Button
               aria-label={$t('Filter by tag {tag}', { tag })}
               class="tag-chip px-0"
@@ -185,139 +309,45 @@
               <Badge variant="tag">#{tag}</Badge>
             </Button>
           {/each}
+          {#if note.tags.length > 3}
+            <Button
+              aria-expanded={tagsExpanded}
+              aria-label={tagsExpanded
+                ? $t('Show fewer tags')
+                : $t('Show all tags ({count})', { count: note.tags.length })}
+              onclick={() => (tagsExpanded = !tagsExpanded)}
+              size="xs"
+              variant="ghost"
+            >
+              {tagsExpanded ? $t('Show fewer tags') : `+${note.tags.length - 3}`}
+            </Button>
+          {/if}
         </div>
       {/if}
       {#if savedDraft !== null}
-        <Button class="mt-2" disabled={busy} onclick={beginEdit} size="sm" variant="secondary">
+        <Button
+          class="note-draft-action"
+          disabled={busy}
+          onclick={beginEdit}
+          size="xs"
+          variant="secondary"
+        >
           {$t('Resume draft')}
         </Button>
       {/if}
-    {/if}
-  </div>
-  {#if !editing}
-    <div aria-label={$t('Memo actions')} class="note-actions list-action-group">
-      {#if mode === 'active'}
+      {#if overflowing}
         <Button
-          aria-label={note.pinned ? $t('Unpin') : $t('Pin')}
-          class={note.pinned ? 'hidden text-foreground md:inline-flex' : 'hidden md:inline-flex'}
-          disabled={busy}
-          onclick={() => void handlePin()}
-          size="icon-sm"
-          title={note.pinned ? $t('Unpin') : $t('Pin')}
-          variant="ghost"
+          class="memo-expand"
+          bind:ref={readerButton}
+          variant="link"
+          aria-haspopup="dialog"
+          onclick={() => (readerOpen = true)}
         >
-          <Pin aria-hidden="true" />
+          {$t('Read full memo')}
+          <ChevronRight data-icon="inline-end" aria-hidden="true" />
         </Button>
       {/if}
-      <Button
-        aria-label={$t('Edit')}
-        class="hidden md:inline-flex"
-        disabled={busy}
-        onclick={() => void beginEdit()}
-        size="icon-sm"
-        title={$t('Edit')}
-        variant="ghost"
-      >
-        <Pencil aria-hidden="true" />
-      </Button>
-      <DropdownMenu.Root onOpenChange={(open) => (actionsOpen = open)} open={actionsOpen}>
-        <DropdownMenu.Trigger disabled={busy}>
-          {#snippet child({ props })}
-            <Button
-              {...props}
-              aria-label={$t('More memo actions')}
-              bind:ref={moreButton}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <Ellipsis />
-            </Button>
-          {/snippet}
-        </DropdownMenu.Trigger>
-        {#if actionsOpen}
-          <DropdownMenu.Content align="end" class="w-40" forceMount>
-            <DropdownMenu.Group>
-              <DropdownMenu.Item
-                onclick={(event) => {
-                  if (!onOpenMemo || !isPlainLinkClick(event)) return;
-                  event.preventDefault();
-                  onOpenMemo(note.uid);
-                }}
-              >
-                {#snippet child({ props })}
-                  <a {...props} href={pathForMemo(note.uid)}>
-                    <Maximize aria-hidden="true" />
-                    {$t('Focus view')}
-                  </a>
-                {/snippet}
-              </DropdownMenu.Item>
-              <DropdownMenu.Item
-                disabled={busy}
-                onclick={(event) => {
-                  if (busy || !onOpenMemo || !isPlainLinkClick(event)) return;
-                  event.preventDefault();
-                  onOpenMemo(note.uid, 'edit');
-                }}
-              >
-                {#snippet child({ props })}
-                  <a {...props} href={busy ? undefined : pathForMemoEditor(note.uid)}>
-                    <SquarePen aria-hidden="true" />
-                    {$t('Focus edit')}
-                  </a>
-                {/snippet}
-              </DropdownMenu.Item>
-              {#if mode === 'active'}
-                <DropdownMenu.Item
-                  aria-label={note.pinned ? $t('Unpin memo') : $t('Pin memo')}
-                  disabled={busy}
-                  onclick={() => void handlePin()}
-                >
-                  <Pin />
-                  {note.pinned ? $t('Unpin') : $t('Pin')}
-                </DropdownMenu.Item>
-              {/if}
-              <DropdownMenu.Item
-                aria-label={$t('Edit memo')}
-                disabled={busy}
-                onclick={() => void beginEdit()}
-              >
-                <Pencil />
-                {$t('Edit')}
-              </DropdownMenu.Item>
-              {#if mode === 'active'}
-                <DropdownMenu.Item
-                  aria-label={$t('Archive memo')}
-                  disabled={busy}
-                  onclick={() => void handleArchive()}
-                >
-                  <Archive />
-                  {$t('Archive')}
-                </DropdownMenu.Item>
-              {:else}
-                <DropdownMenu.Item
-                  aria-label={$t('Restore memo')}
-                  disabled={busy}
-                  onclick={() => void handleRestore()}
-                >
-                  <RotateCcw />
-                  {$t('Restore')}
-                </DropdownMenu.Item>
-              {/if}
-            </DropdownMenu.Group>
-            <DropdownMenu.Separator />
-            <DropdownMenu.Item
-              aria-label={$t('Delete memo')}
-              disabled={busy}
-              onclick={handleDelete}
-              variant="destructive"
-            >
-              <Trash2 />
-              {$t('Delete')}
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        {/if}
-      </DropdownMenu.Root>
-    </div>
+    </footer>
   {/if}
 </article>
 
@@ -385,111 +415,180 @@
 
 <style>
   .note-item {
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
-    align-content: start;
-    align-items: start;
-    padding: 10px 14px;
-    overflow: visible;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 18px 16px;
     background: var(--card);
     border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--card-shadow);
+    scroll-margin-block: 16px;
     transition:
-      opacity 150ms ease,
-      border-color 150ms ease;
+      border-color 150ms ease,
+      box-shadow 150ms ease,
+      background-color 150ms ease;
   }
 
-  .note-item:focus-visible,
-  .note-item:has(:focus-visible) {
+  .note-item:has(> .note-footer) {
+    padding-bottom: 12px;
+  }
+
+  .note-item:hover {
+    border-color: color-mix(in oklab, var(--border) 55%, var(--foreground) 16%);
+    box-shadow: var(--card-shadow-hover);
+  }
+
+  .note-item:focus-visible {
     outline: 2px solid var(--ring);
-    outline-offset: 4px;
+    outline-offset: 2px;
+  }
+
+  .note-item.note-pinned {
+    background: color-mix(in oklab, var(--primary) 2.5%, var(--card));
+    border-color: color-mix(in oklab, var(--primary) 26%, var(--border));
+  }
+
+  .note-item.note-pinned:hover {
+    border-color: color-mix(in oklab, var(--primary) 42%, var(--border));
   }
 
   .note-item.editing,
-  .note-item.editing:hover,
-  .note-item.editing:focus-visible,
-  .note-item.editing:has(:focus-visible) {
+  .note-item.editing:hover {
     background: var(--card);
     border-color: var(--ring);
+    box-shadow:
+      0 0 0 3px color-mix(in oklab, var(--ring) 14%, transparent),
+      var(--card-shadow);
   }
 
-  .note-pinned::before {
-    position: absolute;
-    top: 14px;
-    left: 5px;
-    width: 3px;
-    height: 16px;
-    background: var(--foreground);
-    border-radius: 2px;
-    content: '';
-    pointer-events: none;
+  .note-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 28px;
   }
 
   .note-meta {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    min-height: 20px;
-    padding-right: 104px;
-    margin-bottom: 4px;
+    gap: 6px;
+    min-width: 0;
+    color: var(--muted-foreground);
+    font: 12px/1 var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
-  .memo-more {
+  .note-meta :global(svg) {
+    flex-shrink: 0;
+    color: var(--primary);
+  }
+
+  .note-actions {
     display: flex;
-    justify-content: center;
-    margin-top: 8px;
+    align-items: center;
+    gap: 2px;
+    margin-right: -6px;
+    flex-shrink: 0;
+    color: var(--muted-foreground);
+  }
+
+  .note-body {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .note-preview :global(.prose-content) {
+    font-size: 15px;
+    line-height: 1.65;
   }
 
   .note-preview.collapsed {
     max-height: var(--preview-height);
     overflow: clip;
-    mask-image: linear-gradient(to bottom, black calc(100% - 48px), transparent);
+    mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent);
   }
 
-  .note-meta time {
-    display: inline-flex;
-    width: max-content;
-    grid-column: 1;
-    grid-row: 1;
-    color: var(--muted-foreground);
-    font-family: var(--font-mono);
-    font-size: 11px;
-    line-height: 20px;
-  }
-
-  .note-body {
-    min-width: 0;
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-
-  .note-actions {
-    position: absolute;
-    top: 7px;
-    right: 8px;
+  .note-footer {
     display: flex;
-    gap: 1px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  .note-footer.has-divider {
+    padding-top: 10px;
+    margin-top: 6px;
+    border-top: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+  }
+
+  .note-footer:not(:has(.note-tags, .note-draft-action)) {
+    justify-content: center;
+  }
+
+  .note-footer:has(.note-tags, .note-draft-action) :global(.memo-expand) {
+    margin-inline-start: auto;
   }
 
   .note-tags {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 4px;
-    margin-top: 8px;
+    min-width: 0;
   }
 
-  @media (max-width: 767px) {
+  .note-tags :global(.tag-chip) {
+    max-width: 100%;
+  }
+
+  .note-tags :global([data-slot='badge']) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: block;
+  }
+
+  @container (width < 480px) {
     .note-item {
-      gap: 0;
+      padding: 8px 16px 14px;
+      border-color: color-mix(in oklab, var(--border) 78%, transparent);
+    }
+
+    .note-item:has(> .note-footer) {
+      padding-bottom: 8px;
     }
 
     .note-preview :global(.prose-content) {
-      --prose-block-gap: 8px;
+      --prose-block-gap: 0.5em;
       font-size: 14px;
-      line-height: 22px;
+      line-height: 1.6;
+    }
+
+    .note-footer:not(.has-divider) {
+      margin-top: 0;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .note-actions {
+      margin-block: -6px;
+      margin-right: -10px;
+    }
+
+    .note-footer :global(.memo-expand) {
+      min-height: 44px;
+    }
+
+    .note-footer:not(:has(.note-tags, .note-draft-action)) :global(.memo-expand) {
+      width: 100%;
+    }
+
+    .note-actions :global(button) {
+      min-height: 40px;
+      min-width: 40px;
     }
 
     .note-preview :global(pre) {
@@ -497,21 +596,8 @@
       font-size: 12px;
     }
 
-    .note-tags {
-      margin-top: 4px;
-    }
-
-    .note-meta {
-      padding-right: 44px;
-    }
-
-    .note-actions {
-      top: 0;
-      right: 4px;
-    }
-
-    .note-meta time {
-      line-height: 20px;
+    .note-tags :global(button) {
+      min-height: 32px;
     }
   }
 </style>

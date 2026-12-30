@@ -9,6 +9,39 @@ afterEach(() => {
 });
 
 describe('note composer submission', () => {
+  it('keeps toolbar actions clickable on primary pointer press without collapsing focus', async () => {
+    const onFocusEdit = vi.fn();
+    const target = document.createElement('div');
+    document.body.append(target);
+    const component = mount(NoteComposer, {
+      props: { onCreate: vi.fn(), onFocusEdit },
+      target,
+    });
+    try {
+      const textarea = target.querySelector<HTMLTextAreaElement>('textarea')!;
+      textarea.focus();
+      await tick();
+
+      const addon = target.querySelector<HTMLElement>('.composer-actions')!;
+      expect(addon.hasAttribute('inert')).toBe(false);
+
+      const focusEdit = target.querySelector<HTMLAnchorElement>('a[href="/notes/new"]')!;
+      const mousedown = new MouseEvent('mousedown', {
+        bubbles: true,
+        button: 0,
+        cancelable: true,
+      });
+      focusEdit.dispatchEvent(mousedown);
+      expect(mousedown.defaultPrevented).toBe(true);
+      expect(addon.hasAttribute('inert')).toBe(false);
+
+      focusEdit.click();
+      expect(onFocusEdit).toHaveBeenCalledOnce();
+    } finally {
+      await unmount(component);
+    }
+  });
+
   it('preserves the draft and restores focus after a failed save', async () => {
     const onCreate = vi.fn().mockRejectedValue(new Error('Connection lost'));
     const target = document.createElement('div');

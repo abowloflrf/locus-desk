@@ -273,7 +273,7 @@
           <Field.Error id="translation-model-error">{$t(errors.model)}</Field.Error>
         {/if}
       </Field.Field>
-      <Field.Group class="grid gap-4 min-[360px]:grid-cols-2">
+      <Field.Group class="grid gap-4 border-t pt-5 min-[360px]:grid-cols-2">
         {#each BASIC_NUMERIC_FIELDS as field (field.key)}
           {@render numericField(field)}
         {/each}

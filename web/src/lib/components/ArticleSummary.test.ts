@@ -44,15 +44,15 @@ it('generates only on click, collapses, and preserves a summary on regeneration 
     );
     expect(document.querySelector('script')).toBeNull();
     expect(document.querySelector('.summary-text')?.getAttribute('lang')).toBe('zh-CN');
-    const collapse = document.querySelector<HTMLButtonElement>(
-      '[aria-label="Collapse AI summary"]',
-    )!;
-    collapse.click();
+    const details = document.querySelector<HTMLDetailsElement>('details.summary-disclosure')!;
+    const summaryToggle = document.querySelector<HTMLElement>('summary.summary-header')!;
+    expect(details.open).toBe(true);
+    summaryToggle.click();
     await tick();
-    expect(collapse.getAttribute('aria-expanded')).toBe('false');
-    expect(document.querySelector('.summary-text')?.closest('[hidden]')).not.toBeNull();
-    collapse.click();
+    expect(details.open).toBe(false);
+    summaryToggle.click();
     await tick();
+    expect(details.open).toBe(true);
     await vi.waitFor(() => expect(button('Regenerate').disabled).toBe(false));
     button('Regenerate').click();
     await vi.waitFor(() =>
@@ -79,6 +79,8 @@ it('loads saved summaries without generating and warns about a changed article',
   try {
     await vi.waitFor(() => expect(document.body.textContent).toContain('The article has changed.'));
     expect(generateArticleSummary).not.toHaveBeenCalled();
+    const details = document.querySelector<HTMLDetailsElement>('details.summary-disclosure')!;
+    expect(details.open).toBe(false);
   } finally {
     await unmount(component);
   }

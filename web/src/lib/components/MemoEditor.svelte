@@ -113,7 +113,7 @@
   <div class="inline-form-actions mt-2">
     {#if onFocusEdit}
       <Button
-        class="mr-auto"
+        class="focus-edit mr-auto"
         disabled={saving}
         href={pathForMemoEditor(note?.uid)}
         onclick={(event) => {
@@ -124,7 +124,7 @@
         variant="ghost"
       >
         <Maximize data-icon="inline-start" aria-hidden="true" />
-        {$t('Focus edit')}
+        <span class="max-md:sr-only">{$t('Focus edit')}</span>
       </Button>
     {/if}
     {#if !expanded}
@@ -137,10 +137,7 @@
         variant="secondary">{$t(dirty ? 'Discard draft' : 'Cancel')}</Button
       >
     {/if}
-    <Button
-      disabled={saving || !draft.trim()}
-      onclick={() => void save()}
-    >
+    <Button disabled={saving || !draft.trim()} onclick={() => void save()}>
       {#if saving}<Spinner data-icon="inline-start" />{/if}
       {$t(saving ? 'Saving…' : 'Save')}
     </Button>
@@ -157,3 +154,26 @@
     onConfirm={discard}
   />
 {/if}
+
+<style>
+  .note-edit-form {
+    min-width: 0;
+  }
+
+  .inline-form-actions {
+    flex-wrap: wrap;
+    align-items: center;
+    padding-block: 4px;
+  }
+
+  @media (max-width: 767px) {
+    .inline-form-actions :global(.focus-edit) {
+      width: 38px;
+      padding: 0;
+    }
+
+    .inline-form-actions :global(button) {
+      min-height: 38px;
+    }
+  }
+</style>
