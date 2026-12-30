@@ -153,10 +153,7 @@ export function modelsRequestFromDraft(draft: TranslationDraft): {
       'Use an HTTP or HTTPS base URL without credentials, query parameters, or fragments.';
   }
   const apiKey = draft.apiKey.trim();
-  if (
-    new TextEncoder().encode(apiKey).length > 8192 ||
-    CONTROL_PATTERN.test(apiKey)
-  ) {
+  if (new TextEncoder().encode(apiKey).length > 8192 || CONTROL_PATTERN.test(apiKey)) {
     errors.apiKey = 'Enter a valid API key without control characters.';
   }
   if (Object.keys(errors).length) return { input: null, errors };

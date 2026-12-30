@@ -113,9 +113,7 @@ describe('TranslationSettings', () => {
     change(field('translation-api-key'), 'draft-key');
     await tick();
     button('Load models').click();
-    await vi.waitFor(() =>
-      expect(document.body.textContent).toContain('Loaded 2 models.'),
-    );
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Loaded 2 models.'));
     expect(vi.mocked(getTranslationModels).mock.calls[0][0]).toEqual({
       baseUrl: 'http://127.0.0.1:8080/v1',
       apiKey: 'draft-key',

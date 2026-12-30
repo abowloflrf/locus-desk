@@ -62,7 +62,11 @@ describe('translation settings API', () => {
   it('requests models from the draft base URL and optional key', async () => {
     const signal = new AbortController().signal;
     vi.mocked(request).mockResolvedValue({ models: ['model-a', 'model-b'] });
-    const draft = { ...draftFromSettings(DEFAULT_TRANSLATION_SETTINGS), baseUrl: ' http://127.0.0.1:8080/v1/ ', apiKey: ' secret ' };
+    const draft = {
+      ...draftFromSettings(DEFAULT_TRANSLATION_SETTINGS),
+      baseUrl: ' http://127.0.0.1:8080/v1/ ',
+      apiKey: ' secret ',
+    };
 
     expect(modelsRequestFromDraft(draft)).toEqual({
       input: { baseUrl: 'http://127.0.0.1:8080/v1', apiKey: 'secret' },
@@ -79,7 +83,10 @@ describe('translation settings API', () => {
   });
 
   it('blocks model requests with an invalid base URL', () => {
-    const draft = { ...draftFromSettings(DEFAULT_TRANSLATION_SETTINGS), baseUrl: 'ftp://models.example' };
+    const draft = {
+      ...draftFromSettings(DEFAULT_TRANSLATION_SETTINGS),
+      baseUrl: 'ftp://models.example',
+    };
     expect(modelsRequestFromDraft(draft).input).toBeNull();
     expect(modelsRequestFromDraft(draft).errors.baseUrl).toBeDefined();
   });
